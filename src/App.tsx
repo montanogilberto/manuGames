@@ -291,7 +291,7 @@ export function App() {
       <header className="top">
         <a className="brand" href="#/" onClick={() => setQuery('')}><img src="/icon.svg" alt="" /><span>manuGames</span></a>
         <label className="search"><Icon name="search" /><input id="search" type="search" placeholder="Buscar juegos o mundos" aria-label="Buscar" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
-        {total !== null && <span className="status up total" title="Personas jugando en todos los juegos">{total} en línea</span>}
+        {total !== null && <span className="status up total" title="Personas jugando en todos los juegos">{total} jugando</span>}
         {coinsStatus !== 'off' && <a className="wallet" href="#/perfil" title="Tus GMUs" onClick={() => setQuery('')}><CoinCount /></a>}
         <a className="me" href="#/perfil" aria-label="Perfil" aria-current={at(route === 'perfil')} onClick={() => setQuery('')}><Avatar nick={friends.nick} skin={friends.skin} /><span>Perfil</span></a>
       </header>
