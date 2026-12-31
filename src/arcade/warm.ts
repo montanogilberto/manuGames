@@ -21,8 +21,8 @@ async function prepare(game: ArcadeId, options: Options, stopped: () => boolean)
 }
 export type Fill = { setting: import('./scene.ts').Setting; add: (stage: import('./scene.ts').Stage) => void };
 async function kart(id: string): Promise<Fill> {
-  const [{ settingOf, world }, { boxModel, kartModel, kartParts, skids }, { trackOf }] = await Promise.all([import('./kartWorld.ts'), import('./kartScene.ts'), import('../../shared/arcade/kart.ts')]);
-  return { setting: settingOf(id), add: (stage) => { const model = kartModel(0xffffff, kartParts()); for (const f of model.flames) f.visible = true; const [x, z] = [trackOf(id).x[0]!, trackOf(id).z[0]!]; stage.camera.position.set(x, 4, z - 9); stage.camera.lookAt(x, 1, z); stage.scene.add(world(stage, trackOf(id)), model.g, boxModel(), skids(1, stage.time).mesh); } };
+  const [{ settingOf, world }, { boxModel, kartModel, kartParts }, { trackOf }] = await Promise.all([import('./kartWorld.ts'), import('./kartScene.ts'), import('../../shared/arcade/kart.ts')]);
+  return { setting: settingOf(id), add: (stage) => { const model = kartModel(0xffffff, kartParts()); for (const f of model.flames) f.visible = true; const [x, z] = [trackOf(id).x[0]!, trackOf(id).z[0]!]; stage.camera.position.set(x, 4, z - 9); stage.camera.lookAt(x, 1, z); stage.scene.add(world(stage, trackOf(id)), model.g, boxModel()); } };
 }
 async function gol(): Promise<Fill> {
   const [{ ballMesh, SETTING, stadium }, { footballer }] = await Promise.all([import('./stadium.ts'), import('./footballer.ts')]);
