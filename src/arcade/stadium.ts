@@ -5,6 +5,7 @@ import { READY } from './gfx/bake.ts';
 import type { Volume } from './gfx/post.ts';
 import { drift } from './gfx/particles.ts';
 import { at, dye, join, plain, tube, varnished } from './gfx/shapes.ts';
+import { CAUSTICS, crystal, lapped, seaMaterial } from './gfx/water.ts';
 import { contact, type Setting, type Stage } from './scene.ts';
 
 /** The four towers of lights, and where each one points. */
@@ -26,7 +27,7 @@ const beams: Volume = {
 };
 /** Just after sunset, with the lights on. */
 export const SETTING: Setting = {
-  surfaces: ['turf'],
+  surfaces: ['turf', 'water'],
   weather: { height: 3.2, turn: 205, haze: 1.3, power: 0.42, clouds: 0.5, fog: 0.0016, thin: 0.03, ground: 0x2c3a2c },
   grade: { exposure: 1.05, saturation: 1.15, contrast: 1.04, dark: [0.93, 0.99, 1.09], light: [1.02, 1, 0.98], bloom: 0.11, glow: 2.4, rays: 0, heat: 0 },
   volume: () => beams, near: 0.5, far: 500, ambient: 1.5, field: [27, 21],
@@ -146,26 +147,62 @@ function crowd(stage: Stage, places: THREE.Vector3[], turns: number[]) {
   return { all, uJoy };
 }
 /** The boards around the field, with light behind them. */
-function boards(time: THREE.IUniform<number>): THREE.Object3D[] {
+function boards(time: THREE.IUniform<number>, wet: THREE.Material): THREE.Object3D[] {
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [2048, 64];
   const c = canvas.getContext('2d')!;
   ['golGMO', 'manuGames', 'kartGMO', 'superGMO', 'fightGMO', 'bloquesGMO', 'mesaGMO', 'golGMO'].forEach((t, i) => { c.fillStyle = ['#0a7a48', '#15181d', '#c9302a', '#1c55b8', '#15181d', '#d69a10', '#7a2fb0', '#0a7a48'][i]!; c.fillRect(i * 256, 0, 256, 64); c.fillStyle = '#fff'; c.font = '800 44px "Avenir Next", "Segoe UI", sans-serif'; c.textAlign = 'center'; c.fillText(t, i * 256 + 128, 48, 216); });
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace; map.wrapS = THREE.RepeatWrapping; map.anisotropy = 8;
-  const board = (long: number, tall: number, x: number, z: number, turn: number) => {
-    const m = new THREE.ShaderMaterial({ uniforms: { map: { value: map }, uTime: time, uLong: { value: long / 32 } }, vertexShader: 'varying vec2 vAt; void main() { vAt = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'uniform sampler2D map; uniform float uTime, uLong; varying vec2 vAt; void main() { vec3 c = texture2D(map, vec2(vAt.x * uLong + uTime * .012, vAt.y)).rgb; vec2 e = smoothstep(vec2(0.), vec2(.004, .07), vAt) * smoothstep(vec2(0.), vec2(.004, .07), 1. - vAt); gl_FragColor = vec4(c * 1.35 * mix(.25, 1., e.x * e.y), 1.); }' });
+  /** `lap`: how much light the water sends to it. */
+  const board = (long: number, tall: number, x: number, z: number, turn: number, lap = 0) => {
+    const m = new THREE.ShaderMaterial({ uniforms: { map: { value: map }, uTime: time, uLong: { value: long / 32 }, uLap: { value: new THREE.Vector2(long, lap) } }, vertexShader: 'varying vec2 vAt; void main() { vAt = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: `uniform sampler2D map; uniform float uTime, uLong; uniform vec2 uLap; varying vec2 vAt; ${CAUSTICS} void main() { vec3 c = texture2D(map, vec2(vAt.x * uLong + uTime * .012, vAt.y)).rgb;
+      if (uLap.y > 0.) c += vec3(.5, .85, 1.) * uLap.y * caustics(mod(vec2(vAt.x * uLap.x * .8, vAt.y * 1.1 + 2.), 6.28318) - 250., uTime * .5 + 23.); vec2 e = smoothstep(vec2(0.), vec2(.004, .07), vAt) * smoothstep(vec2(0.), vec2(.004, .07), 1. - vAt); gl_FragColor = vec4(c * 1.35 * mix(.25, 1., e.x * e.y), 1.); }` });
     const g = new THREE.Group();
     const face = new THREE.Mesh(new THREE.PlaneGeometry(long, tall), m);
     face.position.z = 0.09;
-    const body = new THREE.Mesh(dye(new THREE.BoxGeometry(long, tall, 0.16), '#23272d'), plain(0.6));
+    const body = new THREE.Mesh(dye(new THREE.BoxGeometry(long, tall, 0.16), '#23272d'), wet);
     body.castShadow = true;
     g.add(face, body); g.position.set(x, tall / 2, z); g.rotation.y = turn;
     return g;
   };
   const side = FIELD.z - FIELD.goal;
   // The near side stays low, so that it does not cover the field.
-  return [board(FIELD.x * 2, 1, 0, -FIELD.z - 0.35, 0), board(FIELD.x * 2, 0.42, 0, FIELD.z + 0.35, Math.PI), ...[-1, 1].flatMap((x) => [-1, 1].map((z) => board(side, 0.9, x * (FIELD.x + 0.35), (z * (FIELD.z + FIELD.goal)) / 2, -x * (Math.PI / 2))))];
+  return [board(FIELD.x * 2, 1, 0, -FIELD.z - 0.35, 0), board(FIELD.x * 2, 0.42, 0, FIELD.z + 0.35, Math.PI), ...[-1, 1].flatMap((x) => [-1, 1].map((z) => board(side, 0.9, x * (FIELD.x + 0.35), (z * (FIELD.z + FIELD.goal)) / 2, -x * (Math.PI / 2), 0.16)))];
+}
+
+/** The water behind each goal: height, how far from the middle of the field, how wide and how long. */
+const WATER = { y: 0.24, x: 25.75, wide: 2.9, long: 21 };
+/** A mirror of water with small waves, in a stone basin. */
+function mirror(stage: Stage, side: 1 | -1, wet: THREE.Material): THREE.Object3D[] {
+  const { y, x, wide, long } = WATER;
+  const [nx, nz] = stage.quality.tier === 'low' ? [4, 24] : [8, 60];
+  // `seaMaterial` works in the world, so the points are already in their place.
+  const g = new THREE.PlaneGeometry(wide, long, nx, nz).rotateX(-Math.PI / 2).translate(side * x, y, -1);
+  g.setAttribute('deep', new THREE.Float32BufferAttribute(new Float32Array((nx + 1) * (nz + 1)).fill(2.1), 1));
+  const water = new THREE.Mesh(g, seaMaterial(stage, 0.3, 0.55));
+  water.renderOrder = 1;
+  const rim = [-1, 1].flatMap((s) => [wall(0.3, 0.36, long + 0.6, side * x + s * (wide / 2 + 0.15), 0.18, -1, '#7d858f'), wall(wide, 0.36, 0.3, side * x, 0.18, s * (long / 2 + 0.15) - 1, '#7d858f')]);
+  // The bottom has its own light: the lamps through the waves.
+  const bottom = new THREE.Mesh(new THREE.PlaneGeometry(wide, long).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: { uTime: stage.time }, vertexShader: 'varying vec2 vAt; void main() { vAt = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: `uniform float uTime; varying vec2 vAt; ${CAUSTICS} void main() { vec2 t = abs(fract(vAt / .7) - .5); float line = smoothstep(.5, .46, max(t.x, t.y)); gl_FragColor = vec4(vec3(.04, .17, .215) * (.7 + .3 * line) * (1. + 2.4 * caustics(mod(vAt * 1.1, 6.28318) - 250., uTime * .5 + 23.)), 1.); }` }));
+  bottom.position.set(side * x, 0.03, -1);
+  const stone = new THREE.Mesh(join(rim), wet);
+  stone.castShadow = stone.receiveShadow = true;
+  return [bottom, water, stone];
+}
+/** The cup: two golden arms that hold a crystal, over a plinth in the water. */
+function trophy(stage: Stage, side: 1 | -1, gold: THREE.Material, wet: THREE.Material) {
+  const g = new THREE.Group();
+  g.position.set(side * WATER.x, 0, -9.2);
+  const base = new THREE.Mesh(join([wall(1.7, 0.7, 1.7, 0, 0.35, 0, '#8b939d'), wall(1.35, 0.35, 1.35, 0, 0.87, 0, '#a7aeb7')]), wet);
+  const arm = (s: number) => tube([{ at: [s * 0.08, 1.3, 0], r: 0.1 }, { at: [s * 0.34, 1.62, 0], r: 0.09 }, { at: [s * 0.74, 2.15, 0], r: 0.08 }, { at: [s * 0.86, 2.75, 0], r: 0.07 }, { at: [s * 0.72, 3.3, 0], r: 0.05 }, { at: [s * 0.6, 3.42, 0], r: 0.01 }], 10);
+  const cup = new THREE.Mesh(join([dye(new THREE.CylinderGeometry(0.2, 0.44, 0.34, 20).translate(0, 1.2, 0), '#e8b23a'), dye(new THREE.TorusGeometry(0.3, 0.06, 8, 24).rotateX(Math.PI / 2).translate(0, 1.42, 0), '#f4cf6a'), dye(arm(1), '#f0c04a'), dye(arm(-1), '#f0c04a')]), gold);
+  base.castShadow = cup.castShadow = true;
+  const jewel = crystal(stage, { size: 0.55, high: 2.55, color: 0x8fdcff });
+  // Its light falls on the water.
+  jewel.g.children[1]!.position.y = WATER.y + 0.1;
+  g.add(base, cup, jewel.g);
+  return { g, move: jewel.move };
 }
 
 /** Everything that is not a player or the ball. */
@@ -173,7 +210,11 @@ export function stadium(stage: Stage) {
   const { quality } = stage;
   const g = new THREE.Group();
   const goals = [goal(-1, stage.time), goal(1, stage.time)];
-  g.add(pitch(stage), ...goals.map((o) => o.g), ...boards(stage.time));
+  /** Stone that the water lights. */
+  const wet = lapped(plain(0.7), stage, WATER.y, 1.9, 0.55);
+  const gold = varnished(0.25, 1, 0.9);
+  const cups = ([-1, 1] as const).map((s) => { g.add(...mirror(stage, s, wet)); const cup = trophy(stage, s, gold, wet); g.add(cup.g); return cup; });
+  g.add(pitch(stage), ...goals.map((o) => o.g), ...boards(stage.time, wet));
   const concrete = plain(0.88);
   const around = new THREE.Mesh(dye(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2).translate(0, -0.06, 0), '#39424a'), concrete);
   around.receiveShadow = true;
@@ -183,7 +224,7 @@ export function stadium(stage: Stage) {
   const rand = randomOf(5);
   for (const { long, rows, x, z, turn } of [{ long: 54, rows: 11, x: 0, z: -FIELD.z - 4.4, turn: 0 }, { long: 30, rows: 8, x: -FIELD.x - 7.4, z: -1, turn: Math.PI / 2 }, { long: 30, rows: 8, x: FIELD.x + 7.4, z: -1, turn: -Math.PI / 2 }]) {
     const { solid, seats } = stand(long, rows);
-    const s = new THREE.Mesh(solid, concrete);
+    const s = new THREE.Mesh(solid, turn ? wet : concrete);
     s.position.set(x, 0, z); s.rotation.y = turn; s.receiveShadow = true;
     g.add(s);
     s.updateMatrix();
@@ -207,7 +248,7 @@ export function stadium(stage: Stage) {
   const cloth = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { uTime: stage.time }, vertexShader: 'uniform float uTime; varying float vS; void main() { vec3 p = position; float k = uv.x; p.z += sin(uv.x * 5. - uTime * 7.) * .09 * k; vS = .8 + .3 * cos(uv.x * 5. - uTime * 7.) * k; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }', fragmentShader: 'varying float vS; void main() { gl_FragColor = vec4(vec3(.95, .42, .03) * vS, 1.); }' });
   for (const x of [-1, 1]) for (const z of [-1, 1]) { const pole = new THREE.Mesh(dye(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 8), '#f2f2ee'), concrete); pole.position.set(x * FIELD.x, 0.75, z * FIELD.z); const f = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.36, 8, 2).translate(0.275, 0.55, 0), cloth); pole.add(f); g.add(pole); }
   g.add(drift({ count: Math.round(280 * quality.detail), color: new THREE.Color(0.8, 0.9, 1), size: 0.045, wind: [0.4, 0.06, 0.2], box: [50, 16, 50], alpha: 0.4 }, stage.time));
-  return { g, goals, /** How happy each half is, from 0 to 1. */ joy: uJoy.value };
+  return { g, goals, /** How happy each half is, from 0 to 1. */ joy: uJoy.value, /** The crystals of the cups turn. */ move(now: number) { for (const c of cups) c.move(now); } };
 }
 
 /** Twelve black pentagons among white hexagons: the corners of an icosahedron say where. */

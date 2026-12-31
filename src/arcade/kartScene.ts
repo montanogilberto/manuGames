@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { at, dye, join, picture, plain, tube, varnished } from './gfx/shapes.ts';
+import { CAUSTICS } from './gfx/water.ts';
 import { contact } from './scene.ts';
 
 export const COLORS = [0xe63b32, 0x2f7de1, 0xf2b81f, 0x20b26b, 0x9a4fd6, 0xff7f2a];
@@ -151,18 +152,30 @@ export function skids(count: number, time: THREE.IUniform<number>) {
   };
 }
 
-export function boxModel(): THREE.Group {
+/** A box of cut crystal with its prize inside, and the light that it gathers on the road. One is made, and the rest are copies that share it. */
+export function boxModel(time: THREE.IUniform<number> = { value: 0 }): THREE.Group {
   const g = new THREE.Group();
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
   const c = canvas.getContext('2d')!;
   const shade = c.createLinearGradient(0, 0, 256, 256); shade.addColorStop(0, '#ffcf3a'); shade.addColorStop(1, '#f08a12');
-  c.fillStyle = shade; c.fillRect(0, 0, 256, 256); c.strokeStyle = '#fff6d8'; c.lineWidth = 16; c.strokeRect(22, 22, 212, 212);
-  c.fillStyle = '#fffdf2'; c.font = '900 180px "Avenir Next", "Segoe UI", sans-serif'; c.textAlign = 'center'; c.fillText('?', 128, 192);
+  c.fillStyle = shade; c.fillRect(0, 0, 256, 256);
+  c.font = '900 236px "Avenir Next", "Segoe UI", sans-serif'; c.textAlign = 'center'; c.lineWidth = 20; c.lineJoin = 'round'; c.strokeStyle = '#8a3d00'; c.strokeText('?', 128, 212); c.fillStyle = '#fffdf2'; c.fillText('?', 128, 212);
   const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new RoundedBoxGeometry(1.45, 1.45, 1.45, 4, 0.2), picture(map, 0.22, 0.55));
-  m.position.y = 1.3; m.castShadow = true;
-  g.add(m, contact(2.2, 2.2, 0.4));
+  const core = new THREE.Mesh(new RoundedBoxGeometry(1.2, 1.2, 1.2, 3, 0.12), picture(map, 0.22, 0.6));
+  core.castShadow = true;
+  // The corners are cut, and each cut shines on its own.
+  const glass = new THREE.Mesh(new RoundedBoxGeometry(1.62, 1.62, 1.62, 1, 0.3), new THREE.MeshPhysicalMaterial({ color: 0xbfeaff, roughness: 0.04, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03, iridescence: 1, iridescenceIOR: 1.5, transparent: true, opacity: 0.24, depthWrite: false, flatShading: true }));
+  glass.renderOrder = 3;
+  const turning = new THREE.Group();
+  turning.position.y = 1.3; turning.add(core, glass);
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: time },
+    vertexShader: 'varying vec2 vAt; void main() { vAt = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: `uniform float uTime; varying vec2 vAt; ${CAUSTICS} void main() { float r = length(vAt); float c = caustics(mod(vAt * 2.4 + 3.1, 6.28318) - 250., uTime * .6 + 23.); gl_FragColor = vec4((vec3(1., .62, .2) * smoothstep(.9, .2, r) + vec3(.25, .6, 1.) * smoothstep(.3, .9, r)) * c * smoothstep(1., .25, r) * 1.5, 1.); }`,
+  }));
+  pool.position.y = 0.04; pool.renderOrder = 2;
+  g.add(turning, contact(2.2, 2.2, 0.35), pool);
   return g;
 }
 export function trapModel(): THREE.Group {

@@ -49,7 +49,8 @@ export default function Kart() {
       scene.add(m.g);
       return m;
     });
-    const boxes = track.boxes.map((b) => { const m = boxModel(); m.position.set(b.x, 0, b.z); scene.add(m); return m; });
+    const oneBox = boxModel(stage.time);
+    const boxes = track.boxes.map((b) => { const m = oneBox.clone(); m.position.set(b.x, 0, b.z); scene.add(m); return m; });
     /** Things that appear and disappear, by their number. */
     const things = (make: () => Group) => {
       const all = new Map<number, Group>();
