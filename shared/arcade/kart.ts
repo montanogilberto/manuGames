@@ -1,3 +1,5 @@
+import { sideGrip } from './tires.ts';
+
 /** Tracks and driving of kartGMO. The page and the server run the same `drive`, so each player sees their own kart answer at once. */
 export const STEP = 1 / 60;
 /** Steps between one snapshot and the next. */
@@ -117,7 +119,7 @@ export function drive(k: Kart, [steer, gas, brake, use]: Input, track: Track): I
   else if (gas && ahead < max) ahead += (ahead < 12 ? 22 : 13) * STEP;
   else if (!gas) ahead *= 1 - 0.9 * STEP;
   if (ahead > max) ahead = Math.max(max, ahead - 40 * STEP);
-  side *= Math.exp(-(drifting ? 2.2 : 8) * STEP);
+  side *= Math.exp(-sideGrip(side, drifting, grass) * STEP);
 
   // Against a wall there is no speed, but it must still be possible to turn and leave.
   const grip = Math.min(1, Math.max(Math.abs(ahead) / 9, gas || brake ? 0.5 : 0));
