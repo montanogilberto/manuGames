@@ -136,7 +136,9 @@ function MyRoom({ friends, last }: { friends: Friends; last: string | undefined 
     if (!code) { setBad(true); return; }
     if (await friends.openRoom(game, code, who)) setText('');
   };
-  const problem = bad ? 'Pega el código de 6 letras y números que muestra el juego.' : error;
+  const problem = !bad ? error
+    : isGroup(cleanGroup(text)) ? 'Ese es el código de un grupo. Aquí va el de la sala: abre el juego, crea una sala privada y copia su código de 6 letras y números.'
+    : 'Pega el código de 6 letras y números que muestra el juego.';
   return (
     <form className="panel" onSubmit={submit}>
       <p className="note flat">Crea una sala dentro del juego, copia su código y pégalo aquí. A quienes elijas les aparecerá el botón Unirse.</p>
