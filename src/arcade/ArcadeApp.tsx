@@ -4,6 +4,7 @@ import { Prize } from '../CoinCount.tsx';
 import { Icon } from '../Icon.tsx';
 import { Avatar } from '../LobbyPage.tsx';
 import { QrCode } from '../QrCode.tsx';
+import { CHOICES, choiceOf, choose, type Choice } from './gfx/quality.ts';
 import { net, useNet } from './net.ts';
 import { sound } from './sound.ts';
 
@@ -143,12 +144,23 @@ function Results({ room }: { room: RoomView }) {
   );
 }
 
+/** The games that are drawn in 3D. */
+const SOLID: readonly ArcadeId[] = ['kartgmo', 'golgmo'];
+function Graphics({ value, on }: { value: Choice; on: (choice: Choice) => void }) {
+  return (
+    <label className="graphics"><span>Gráficos</span>
+      <select value={value} aria-label="Gráficos" onChange={(e) => { const c = e.target.value as Choice; choose(c); on(c); e.target.blur(); }}>{Object.entries(CHOICES).map(([id, text]) => <option key={id} value={id}>{text}</option>)}</select>
+    </label>
+  );
+}
+
 export function ArcadeApp({ game }: { game: ArcadeId }) {
   const room = useNet((s) => s.room);
   const link = useNet((s) => s.link);
   const error = useNet((s) => s.error);
   const lost = useNet((s) => s.lost);
   const ready = useNet((s) => s.view !== null);
+  const [graphics, setGraphics] = useState(choiceOf);
   useEffect(() => { document.title = `${NAMES[game]} · manuGames`; }, [game]);
   if (lost) return <><TopBar game={game} /><main className="center"><p className="problem" role="alert">{error}</p><button className="play" type="button" onClick={() => net.again()}>Crear una sala nueva</button></main></>;
   if (!room) return <><TopBar game={game} /><main className="center"><p className="wait" role="status"><span className="spinner" />Preparando tu sala…</p>{error && <p className="problem" role="alert">{error}</p>}</main></>;
@@ -156,9 +168,9 @@ export function ArcadeApp({ game }: { game: ArcadeId }) {
   const waiting = <main className="center"><p className="wait" role="status"><span className="spinner" />Cargando la partida…</p></main>;
   return (
     <>
-      <TopBar game={game}>{room.phase !== 'lobby' && <span className="roomcode">Sala {room.code}</span>}</TopBar>
+      <TopBar game={game}>{room.phase !== 'lobby' && <span className="roomcode">Sala {room.code}</span>}{SOLID.includes(game) && <Graphics value={graphics} on={setGraphics} />}</TopBar>
       {link === 'cut' && <p className="cut" role="status"><span className="spinner" />Se cortó la conexión. Reconectando…</p>}
-      {room.phase === 'lobby' ? <Lobby room={room} /> : <Suspense fallback={waiting}>{ready ? <Screen key={room.n} /> : waiting}</Suspense>}
+      {room.phase === 'lobby' ? <Lobby room={room} /> : <Suspense fallback={waiting}>{ready ? <Screen key={`${room.n}${graphics}`} /> : waiting}</Suspense>}
       {room.phase === 'over' && <Results room={room} />}
     </>
   );

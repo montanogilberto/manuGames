@@ -13,7 +13,7 @@ export interface Quality {
 const TIERS: Record<Tier, Quality> = {
   low: { tier: 'low', ratio: 1, samples: 2, shadow: 0, reach: 0, ao: 0, rays: false, volume: 0, sky: 256, clouds: 18, texture: 256, particles: 500, detail: 0.35, land: 110 },
   medium: { tier: 'medium', ratio: 1.25, samples: 4, shadow: 1024, reach: 90, ao: 6, rays: true, volume: 8, sky: 512, clouds: 28, texture: 512, particles: 1400, detail: 0.65, land: 160 },
-  high: { tier: 'high', ratio: 2, samples: 4, shadow: 2048, reach: 150, ao: 12, rays: true, volume: 16, sky: 1024, clouds: 44, texture: 1024, particles: 3000, detail: 1, land: 220 },
+  high: { tier: 'high', ratio: 1.5, samples: 4, shadow: 2048, reach: 150, ao: 10, rays: true, volume: 14, sky: 768, clouds: 34, texture: 1024, particles: 3000, detail: 1, land: 220 },
 };
 const ORDER: readonly Tier[] = ['low', 'medium', 'high'];
 
@@ -50,12 +50,21 @@ export class Governor {
   private spent = 0;
   private good = 0;
   private bad = 0;
+  private stuck = 0;
   private top = 1;
   constructor(tier: Tier) { this.tier = tier; }
   /** true = something changed. */
   frame(ms: number): boolean {
-    // A hidden tab, or the browser busy with something else.
-    if (ms > 250) { this.frames = this.spent = 0; return false; }
+    // One long wait is a tab that was hidden, or the browser busy with something else. Several in a row are a device that cannot keep up.
+    if (ms > 250) {
+      this.frames = this.spent = 0;
+      if (++this.stuck < 5 || document.hidden) return false;
+      this.stuck = 0;
+      if (this.scale <= 0.6 && this.shed === 2) return false;
+      this.scale = 0.6; this.top = 0.6; this.shed = 2;
+      return true;
+    }
+    this.stuck = 0;
     this.frames++; this.spent += ms;
     if (this.spent < 1000) return false;
     const mean = this.spent / this.frames;
