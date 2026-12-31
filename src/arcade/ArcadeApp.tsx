@@ -121,7 +121,6 @@ function Lobby({ room, warming }: { room: RoomView; warming: boolean }) {
               : <p className="wait" role="status"><span className="spinner" />Esperando a que {room.players.find((p) => p.host)?.nick} empiece…</p>}
           </div>
         </section>
-        <ProgressPanel game={room.game} host={host} />
         <section>
           <h2>Jugadores</h2>
           <ul className="people">{room.players.map((p, i) => (
@@ -130,6 +129,7 @@ function Lobby({ room, warming }: { room: RoomView; warming: boolean }) {
           {watching > 0 && <p className="note flat">Aquí juegan {room.max} a la vez; los demás miran.</p>}
         </section>
         <section><h2>Cómo se juega</h2><ul className="help">{help.map((h) => <li key={h}>{h}</li>)}</ul></section>
+        <ProgressPanel game={room.game} host={host} />
       </div>
       <Invite key={room.code} room={room} />
     </main>
@@ -147,7 +147,7 @@ function Results({ room }: { room: RoomView }) {
   const mine = room.results!.find((r) => r.me);
   const winners = room.results!.filter((r) => r.place === 1);
   const draw = winners.length > 1 && winners.length === room.results!.length;
-  const title = draw ? '¡Empate!' : mine?.place === 1 ? '¡Ganaste!' : room.results!.length === 1 ? '¡Buena partida!' : winners.length === 1 ? `Ganó ${winners[0]!.nick}` : 'Terminó la partida';
+  const title = room.passed ? '¡Etapa superada!' : draw ? '¡Empate!' : mine?.place === 1 ? '¡Ganaste!' : room.results!.length === 1 ? '¡Buena partida!' : winners.length === 1 ? `Ganó ${winners[0]!.nick}` : 'Terminó la partida';
   useEffect(() => { if (mine?.place === 1) sound.win(); else sound.good(); }, [mine?.place]);
   return (
     <div className="results" role="dialog" aria-label="Resultados">

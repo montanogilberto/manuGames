@@ -50,7 +50,7 @@ export function ownsLook(p: Progress, id: LookId): boolean {
 
 /** What it takes to pass a stage. */
 export interface Aim { win?: true; /** Place or better. */ place?: number; /** At least this score, in one match. */ score?: number }
-export interface Stage { name: string; options: Options; aim: Aim; /** How well the computer plays, from 0 to 1. */ skill: number }
+export interface Stage { name: string; options: Options; aim: Aim; /** How well the computer plays, from 0 to 1. */ skill: number; /** What this stage counts, when the game counts several things. */ unit?: Loop['unit'] }
 
 interface Loop {
   /** What this game counts (see `Outcome.score`). */ unit: [one: string, many: string]; /** Experience for each. */ worth: number;
@@ -140,9 +140,9 @@ export const LOOPS: Record<ArcadeId, Loop> = {
   mesagmo: {
     unit: ['carta, par o captura', 'cartas, pares y capturas'], worth: 1, daily: 25, wears: 'el borde de tu mesa',
     stages: [
-      { name: 'Corre y se va', options: { play: 'loteria', win: 'linea', pace: 'lento' }, aim: { score: 4 }, skill: 0.1 },
+      { name: 'Corre y se va', options: { play: 'loteria', win: 'linea', pace: 'lento' }, aim: { score: 4 }, skill: 0.1, unit: ['carta', 'cartas'] },
       { name: 'Buena memoria', options: { play: 'memorama', pairs: '8' }, aim: { win: true }, skill: 0.1 },
-      { name: 'Primera captura', options: { play: 'damas' }, aim: { score: 4 }, skill: 0.1 },
+      { name: 'Primera captura', options: { play: 'damas' }, aim: { score: 4 }, skill: 0.1, unit: ['captura', 'capturas'] },
       { name: '¡Lotería!', options: { play: 'loteria', win: 'linea', pace: 'normal' }, aim: { win: true }, skill: 0.35 },
       { name: 'Doce pares', options: { play: 'memorama', pairs: '12' }, aim: { win: true }, skill: 0.45 },
       { name: 'Coronada', options: { play: 'damas' }, aim: { win: true }, skill: 0.35 },
@@ -151,7 +151,6 @@ export const LOOPS: Record<ArcadeId, Loop> = {
     ],
   },
 };
-export const countOf = (game: ArcadeId, n: number): string => `${n} ${LOOPS[game].unit[n === 1 ? 0 : 1]}`;
 
 /** Stage number `n`, from 0. After the campaign comes the league: the same places, harder each time, without an end. */
 export function stageOf(game: ArcadeId, n: number): Stage {
@@ -165,8 +164,8 @@ export function stageOf(game: ArcadeId, n: number): Stage {
   return { name: `Liga ${beyond}`, options: base.options, aim, skill: Math.min(1, 0.7 + beyond * 0.02) };
 }
 export const campaignDone = (game: ArcadeId, p: Progress): boolean => p.s >= LOOPS[game].stages.length;
-export function aimText(game: ArcadeId, { win, place, score }: Aim): string {
-  const parts = [win ? 'Gana' : place ? `Termina entre los primeros ${place}` : '', score ? `${win || place ? 'con' : 'Consigue'} ${countOf(game, score)} o más` : ''].filter(Boolean);
+export function aimText(game: ArcadeId, { aim: { win, place, score }, unit = LOOPS[game].unit }: Stage): string {
+  const parts = [win ? 'Gana' : place ? `Termina entre los primeros ${place}` : '', score ? `${win || place ? 'con' : 'Consigue'} ${score} ${unit[score === 1 ? 0 : 1]} o más` : ''].filter(Boolean);
   return parts.join(' ');
 }
 export const reached = (aim: Aim, r: { won: boolean; place: number; score: number }): boolean => (!aim.win || r.won) && (!aim.place || r.place <= aim.place) && (!aim.score || r.score >= aim.score);

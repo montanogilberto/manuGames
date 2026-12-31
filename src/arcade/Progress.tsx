@@ -65,7 +65,7 @@ function Campaign({ game, host, passed }: { game: ArcadeId; host: boolean; passe
         <div className="stage-of">
           <strong>{stage.name}</strong>
           <span>{settings.map(([name, s]) => s.values[stage.options[name]!]).join(' · ')}</span>
-          <span>Meta: {aimText(game, stage.aim)}.</span>
+          <span>Meta: {aimText(game, stage)}.</span>
           <span>{picked < passed ? 'Ya la superaste. Puedes repetirla por gusto.' : `Al superarla ganas ${STAGE_COINS + (picked === total - 1 ? CAMPAIGN_COINS : 0)} GMUs.`}</span>
         </div>
         {host
@@ -123,7 +123,7 @@ export function NewsList({ room }: { room: RoomView }) {
   if (!news && !stage) return null;
   return (
     <ul className="news">
-      {stage && room.passed !== null && <li data-good={room.passed || undefined}>{room.passed ? `¡Superaste ${stage.name}!` : `${stage.name}: te faltó la meta. ${aimText(room.game, stage.aim)}.`}</li>}
+      {stage && room.passed !== null && <li data-good={room.passed || undefined}>{room.passed ? `¡Superaste ${stage.name}!` : `${stage.name}: te faltó la meta. ${aimText(room.game, stage)}.`}</li>}
       {news && <>
         <li>+{news.xp} de experiencia</li>
         {news.level && <li data-good>¡Subiste al nivel {news.level}! Ya eres {rankOf(news.level)}.</li>}
