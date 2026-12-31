@@ -15,6 +15,10 @@ export const CATALOG: Record<string, CatalogEntry> = {
   basketgmo: { seats: 6, reports: true },
   avionesgmo: { seats: 6, reports: true },
   pajarosgmo: { seats: 6, reports: true },
+  bicigmo: { seats: 6, reports: true },
+  motogmo: { seats: 6, reports: true },
+  patinetagmo: { seats: 6, reports: true },
+  robogmo: { seats: 4, reports: true },
   bloquesgmo: { seats: 6, reports: true },
   mesagmo: { seats: 8, reports: true },
 };

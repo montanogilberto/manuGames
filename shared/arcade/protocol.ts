@@ -2,7 +2,7 @@
 
 import type { LookId } from './progress.ts';
 
-export type ArcadeId = 'kartgmo' | 'golgmo' | 'basketgmo' | 'avionesgmo' | 'pajarosgmo' | 'bloquesgmo' | 'mesagmo';
+export type ArcadeId = 'kartgmo' | 'golgmo' | 'basketgmo' | 'avionesgmo' | 'pajarosgmo' | 'bicigmo' | 'motogmo' | 'patinetagmo' | 'robogmo' | 'bloquesgmo' | 'mesagmo';
 
 /** A setting of a room. The first value is the default. */
 export interface Setting { label: string; values: Record<string, string>; /** Only matters when another setting has this value. */ when?: [setting: string, value: string] }
@@ -41,6 +41,26 @@ export const SETTINGS: Record<ArcadeId, Record<string, Setting>> = {
     minutes: { label: 'Duración', values: { 2: '2 minutos', 3: '3 minutos', 5: '5 minutos' } },
     bots: BOTS,
   },
+  bicigmo: {
+    track: { label: 'Ruta', values: { bahia: 'Bahía', canon: 'Cañón', fiordo: 'Fiordo', costa: 'Costa', desierto: 'Desierto', nieve: 'Nieve' } },
+    laps: { label: 'Vueltas', values: { 2: '2', 1: '1', 3: '3' } },
+    bots: BOTS,
+  },
+  motogmo: {
+    track: { label: 'Pista', values: { canon: 'Cañón', bahia: 'Bahía', fiordo: 'Fiordo' } },
+    laps: { label: 'Vueltas', values: { 3: '3', 2: '2', 5: '5' } },
+    bots: BOTS,
+  },
+  patinetagmo: {
+    park: { label: 'Parque', values: { playa: 'Playa', oasis: 'Oasis', hielo: 'Hielo' } },
+    minutes: { label: 'Duración', values: { 2: '2 minutos', 1: '1 minuto', 3: '3 minutos' } },
+    bots: BOTS,
+  },
+  robogmo: {
+    mode: { label: 'Juego', values: { oleadas: 'Juntos contra oleadas', todos: 'Todos contra todos' } },
+    arena: { label: 'Arena', values: { isla: 'Isla', ruinas: 'Ruinas', glaciar: 'Glaciar' } },
+    bots: BOTS,
+  },
   bloquesgmo: {
     minutes: { label: 'Duración', values: { 3: '3 minutos', 2: '2 minutos', 5: '5 minutos' } },
   },
@@ -60,7 +80,7 @@ export function optionsOf(game: ArcadeId, raw: unknown, base: Options = {}): Opt
   return Object.fromEntries(Object.entries(SETTINGS[game]).map(([name, { values }]) => {
     const ok = (v: unknown): v is string => typeof v === 'string' && Object.hasOwn(values, v);
     // Number-like keys are sorted by JavaScript, so the default of those is written here.
-    const first = { laps: '3', size: '2', minutes: game === 'bloquesgmo' ? '3' : '2', pairs: '12' }[name] ?? Object.keys(values)[0]!;
+    const first = { laps: game === 'bicigmo' ? '2' : '3', size: '2', minutes: game === 'bloquesgmo' ? '3' : '2', pairs: '12' }[name] ?? Object.keys(values)[0]!;
     return [name, ok(given[name]) ? given[name] : ok(base[name]) ? base[name] : first];
   }));
 }

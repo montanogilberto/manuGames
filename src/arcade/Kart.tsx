@@ -31,7 +31,7 @@ export default function Kart() {
 
   useEffect(() => {
     const track = trackOf(first.track);
-    const look = LOOKS[first.track]!;
+    const look = LOOKS[track.land];
     let stage: Stage;
     try { stage = createStage(host.current!, settingOf(first.track)); } catch (e) { if (e instanceof NoGraphics) { setShow('none'); return; } throw e; }
     stage.lost(() => { setShow('loading'); setAgain((v) => v + 1); });
