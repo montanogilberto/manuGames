@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { colorOf, fits, fitsAnywhere, levelOf, PIECES, pointsFor, put, SIDE, type BloquesAct, type BloquesView, type Grid } from '../../shared/arcade/bloques.ts';
+import { Backdrop, cheer } from './Backdrop.tsx';
 import { net, useNet } from './net.ts';
 import { sound } from './sound.ts';
 
@@ -44,6 +45,9 @@ export default function Bloques() {
   useEffect(() => { if (v.over && score > record) best.set(score); }, [v.over, score, record]);
   useEffect(() => { if (v.inMs > 0) sound.tone(440, 440, 0.1); else if (!v.over) sound.tone(880, 880, 0.2); }, [v.inMs, v.over]);
 
+  const first = own ? v.all.every((p) => p.score <= own.score) : false;
+  useEffect(() => { if (v.over && first) cheer(3); }, [v.over, first]);
+
   const drop = (slot: number, x: number, y: number): boolean => {
     const piece = now?.hand[slot];
     if (!open || piece === null || piece === undefined || !fits(now.grid, piece, x, y)) return false;
@@ -51,7 +55,7 @@ export default function Bloques() {
     if (!net.act(message)) return false;
     const { grid, lines, cleared } = put(now.grid, piece, x, y);
     setAhead({ grid, hand: now.hand.map((h, i) => (i === slot ? null : h)), moves: now.moves + 1 });
-    if (lines) { setFlash({ cells: cleared, text: `+${pointsFor(piece, lines, levelOf(own?.lines ?? 0))}${lines > 1 ? ` · ¡${lines} a la vez!` : ''}`, n: Date.now() }); sound.tune([523, 659, 784, 1047].slice(0, lines + 1), 0.08); } else sound.tone(260, 200, 0.07);
+    if (lines) { setFlash({ cells: cleared, text: `+${pointsFor(piece, lines, levelOf(own?.lines ?? 0))}${lines > 1 ? ` · ¡${lines} a la vez!` : ''}`, n: Date.now() }); cheer(lines); sound.tune([523, 659, 784, 1047].slice(0, lines + 1), 0.08); } else sound.tone(260, 200, 0.07);
     return true;
   };
 
@@ -86,6 +90,8 @@ export default function Bloques() {
   const time = `${Math.floor(v.leftMs / 60_000)}:${String((v.leftMs / 1000) % 60).padStart(2, '0')}`;
 
   return (
+    <>
+    <Backdrop />
     <main className="bloques">
       <div className="counters">
         <div><span>Tiempo</span><b data-hurry={v.leftMs <= 15_000 || undefined}>{time}</b></div>
@@ -112,5 +118,6 @@ export default function Bloques() {
       ))}</ol>}
       {drag && <div className="dragged" style={{ left: drag.px, top: drag.py - drag.lift }}><PieceView piece={drag.piece} size={`${drag.cell}px`} /></div>}
     </main>
+    </>
   );
 }

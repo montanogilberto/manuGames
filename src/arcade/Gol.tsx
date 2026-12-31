@@ -154,6 +154,7 @@ export default function Gol() {
       // A strong shot leaves a trail.
       if (quick > 15 && b.phase === 'play') sparks.puff({ kind: 'spark', at: ball.position.toArray(), life: 0.28, size: 0.3, color: '#cfe8ff', power: 1.6, spread: 0.4 }, 2);
       for (const goal of place.goals) goal.move(dt);
+      if (!CALM) place.move(now);
       const mine = men[b.me];
       ring.visible = !!mine;
       if (mine) { ring.position.x = mine.g.position.x; ring.position.z = mine.g.position.z; }

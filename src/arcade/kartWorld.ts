@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { landOf, randomOf, scatter, SEA, type Land, type Place } from '../../shared/arcade/land.ts';
+import { flatOf, landOf, noise, randomOf, scatter, SEA, smooth, type Land, type Place } from '../../shared/arcade/land.ts';
 import { SHOULDER, spot, turnTo, type Track } from '../../shared/arcade/kart.ts';
 import { READY, type Surface } from './gfx/bake.ts';
 import type { Rgb } from './gfx/atmosphere.ts';
 import { drift } from './gfx/particles.ts';
 import type { Volume } from './gfx/post.ts';
 import { at, dye, join, picture, plain, plantMaterial, stone, tube, type Ring } from './gfx/shapes.ts';
-import { CAUSTICS, seaMaterial } from './gfx/water.ts';
+import { CAUSTICS, lapped, seaMaterial } from './gfx/water.ts';
 import type { Setting, Stage } from './scene.ts';
 
 /** Banks of mist, sand or snow that drift beside the road. `low` is how high they reach. */
@@ -41,7 +41,65 @@ export const LOOKS: Record<string, Look> = {
     ground: 'snow', tint: [1, 1, 1], second: 'snow', secondTint: [0.86, 0.92, 1], rock: [0.42, 0.5, 0.64], steep: 0.83, dust: '#eef5ff', road: [0.95, 1.02, 1.12],
   },
 };
-export const settingOf = (id: string): Setting => { const l = LOOKS[id]!; return { weather: l.weather, grade: l.grade, ambient: l.ambient, volume: () => l.mist, surfaces: ['asphalt', 'rock', 'concrete', l.ground, l.second, ...(id === 'costa' ? ['water' as const] : [])], near: 0.4, far: 1400 }; };
+export const settingOf = (id: string): Setting => { const l = LOOKS[id]!; return { weather: l.weather, grade: l.grade, ambient: l.ambient, volume: () => l.mist, surfaces: ['asphalt', 'rock', 'concrete', l.ground, l.second, 'water'], near: 0.4, far: 1400 }; };
+
+/** Water away from the sea: the oasis of Desierto and the lake of Nieve, which is thawing. Round pools that may touch, outside the walls and seen from the road. */
+interface Ponds { level: number; deep: number; pools: readonly (readonly [x: number, z: number, r: number])[] }
+const PONDS: Record<string, Ponds> = {
+  desierto: { level: -0.6, deep: 1.9, pools: [[-114, -4, 13], [-28, 46, 8.5], [-180, 89, 9]] },
+  nieve: { level: -0.6, deep: 2.6, pools: [[107, 61, 13], [90, 66, 13], [-27, 34, 8.5]] },
+};
+/** 0 in the middle of a pool, 1 at its shore. */
+const shoreOf = ({ pools }: Ponds, x: number, z: number) => Math.min(...pools.map(([px, pz, r]) => Math.hypot(x - px, z - pz) / r)) + noise(x / 7, z / 7, 41) * 0.2;
+/** The same land with room for the water. Next to the walls nothing changes. */
+function dug(track: Track, land: Land, ponds: Ponds): Land {
+  const flat = flatOf(track);
+  return { ...land, height(x, z) {
+    const y = land.height(x, z);
+    const d = shoreOf(ponds, x, z);
+    if (d > 1.8) return y;
+    const bed = ponds.level + (d < 1 ? -ponds.deep * (1 - d * d) : (d - 1) * 3.2);
+    return y + (bed - y) * (1 - smooth(1.05, 1.8, d)) * smooth(0, 3, land.road(x, z) - flat);
+  } };
+}
+/** The sea breaks where it is shallow. A pool does not: its water says that it is this much deeper, and the land hides what is under it. */
+const CALM_SHORE = 1.25;
+/** All the pools of a track in one draw. */
+function pondWater(stage: Stage, land: Land, ponds: Ponds, power: number): THREE.Mesh {
+  const step = stage.quality.tier === 'low' ? 2 : 1;
+  const [p, deep, index]: [number[], number[], number[]] = [[], [], []];
+  // Pools that touch share the same squares, so that no water is drawn twice.
+  const known = new Map<string, number>();
+  const point = (x: number, z: number) => { const key = `${x},${z}`; let k = known.get(key); if (k === undefined) { k = deep.length; known.set(key, k); p.push(x, ponds.level, z); deep.push(ponds.level - land.height(x, z) + CALM_SHORE); } return k; };
+  const done = new Set<string>();
+  for (const [px, pz, r] of ponds.pools) for (let x = Math.floor((px - r * 1.4) / step) * step; x < px + r * 1.4; x += step) for (let z = Math.floor((pz - r * 1.4) / step) * step; z < pz + r * 1.4; z += step) {
+    const key = `${x},${z}`;
+    if (done.has(key) || shoreOf(ponds, x + step / 2, z + step / 2) > 1.25) continue;
+    done.add(key);
+    const [a, b, c, d] = [point(x, z), point(x + step, z), point(x, z + step), point(x + step, z + step)];
+    index.push(a, c, b, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('deep', new THREE.Float32BufferAttribute(deep, 1)); g.setIndex(index);
+  const mesh = new THREE.Mesh(g, seaMaterial(stage, power, 0.3));
+  mesh.renderOrder = 1;
+  return mesh;
+}
+/** Places by the water; `from` and `to` as in `shoreOf`. `gap` keeps them apart. */
+function beside(track: Track, land: Land, ponds: Ponds, count: number, seed: number, from: number, to: number, gap = 0): Place[] {
+  const rand = randomOf(seed);
+  const places: Place[] = [];
+  const wall = track.half + SHOULDER + 1.5;
+  for (let tries = 0; tries < count * 30 && places.length < count; tries++) {
+    const [px, pz, r] = ponds.pools[tries % ponds.pools.length]!;
+    const [a, far, size, turn] = [rand() * 6.283, Math.sqrt(rand()) * r * (to + 0.2), rand(), rand() * 6.283];
+    const [x, z] = [px + Math.cos(a) * far, pz + Math.sin(a) * far];
+    const d = shoreOf(ponds, x, z);
+    if (d < from || d > to || land.road(x, z) < wall || places.some((p) => Math.hypot(p.x - x, p.z - z) < gap * (0.6 + (p.size + size) * 0.4))) continue;
+    places.push({ x, y: land.height(x, z), z, size, turn });
+  }
+  return places;
+}
 
 const glsl = (c: Rgb) => `vec3(${c.map((v) => v.toFixed(3)).join(', ')})`;
 /** The ground: two surfaces and rock, mixed by height, slope and noise. Rock is painted from three sides, so that cliffs do not stretch it. */
@@ -49,6 +107,10 @@ function landMaterial(stage: Stage, look: Look, id: string): THREE.MeshStandardM
   const { bake, time } = stage;
   const [a, b, r] = [bake.surface(look.ground), bake.surface(look.second), bake.surface('rock')];
   const m = new THREE.MeshStandardMaterial({ roughness: 1 });
+  const ponds = PONDS[id];
+  const level = ponds?.level ?? SEA;
+  // How far over the water the ground is still wet.
+  const [wet, swing] = ponds ? [0.42, 0.04] : [0.75, 0.18];
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { ...bake.noise, uTime: time, aMap: { value: a.map }, aNormal: { value: a.normal }, aOrm: { value: a.orm }, bMap: { value: b.map }, bNormal: { value: b.normal }, rMap: { value: r.map }, rNormal: { value: r.normal } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying vec3 vUp;').replace('#include <project_vertex>', '#include <project_vertex>\nvAt = (modelMatrix * vec4(transformed, 1.)).xyz; vUp = normal;');
@@ -73,11 +135,14 @@ function landMaterial(stage: Stage, look: Look, id: string): THREE.MeshStandardM
           color = mix(color, cr, slope); bent = normalize(mix(bent, nr, slope)); landRough = mix(landRough, .85, slope);
         }
         color *= .78 + broad * .46;
-        ${id === 'costa' ? /* glsl */`
+        ${ponds ? /* glsl */`
+        // Around the water: green in the desert, bare wet stones where the snow melts.
+        float shore = ${ponds.pools.map(([x, z, r2]) => `length(p - vec2(${x.toFixed(1)}, ${z.toFixed(1)})) / ${r2.toFixed(1)}`).reduce((a2, b2) => `min(${a2}, ${b2})`)} + (na.a - .5) * .25 + (cloudy2(p / 40.) - .5) * .6;
+        ${id === 'desierto' ? 'color = mix(color, vec3(.13, .20, .045) * (.55 + na.a), smoothstep(1.75, 1.15, shore) * .85);' : 'color = mix(color, texture2D(rMap, p * .31).rgb * vec3(.62, .7, .8), smoothstep(1.32, 1.02, shore) * .8);'}` : ''}
         // Wet sand is darker and shines; under the water, the light dances and the red is lost.
-        float wet = smoothstep(${(SEA + 0.75).toFixed(2)}, ${(SEA + 0.1).toFixed(2)}, vAt.y + .18 * sin(uTime * .7 + vAt.z * .05)); color *= 1. - wet * .42; landRough = mix(landRough, .22, wet * step(${SEA.toFixed(2)}, vAt.y));
-        float under = ${SEA.toFixed(2)} - vAt.y;
-        if (under > 0.) { float c = caustics(mod(vAt.xz * .75, 6.28318) - 250., uTime * .55 + 23.); color *= exp(-under * vec3(.34, .07, .045)) * (1. + c * 3.2 * smoothstep(0., .5, under) * exp(-under * .28)); }` : ''}
+        float wet = smoothstep(${(level + wet).toFixed(2)}, ${(level + 0.08).toFixed(2)}, vAt.y + ${swing.toFixed(2)} * sin(uTime * .7 + vAt.z * .05)); color *= 1. - wet * .42; landRough = mix(landRough, .22, wet * step(${level.toFixed(2)}, vAt.y));
+        float under = ${level.toFixed(2)} - vAt.y;
+        if (under > 0.) { float c = caustics(mod(vAt.xz * .75, 6.28318) - 250., uTime * .55 + 23.); color *= exp(-under * vec3(.34, .07, .045)) * (1. + c * 3.2 * smoothstep(0., .5, under) * exp(-under * .28)); }
         diffuseColor.rgb *= color; landNormal = bent;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = landRough;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(landNormal, 0.)).xyz);')
@@ -327,6 +392,24 @@ function plant(stage: Stage, places: Place[], near: THREE.BufferGeometry, far: T
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: THREE.ColorRepresentation, ry = 0) => dye(at(new THREE.BoxGeometry(w, h, d), x, y, z, 0, ry), color);
 const round = (r0: number, r1: number, h: number, sides: number, x: number, y: number, z: number, color: THREE.ColorRepresentation) => dye(at(new THREE.CylinderGeometry(r0, r1, h, sides), x, y, z), color);
+/** A plate of ice: snow above, blue at the cut. */
+function floe(): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(1, 0.9, 0.34, 11, 1);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) { const [x, z] = [p.getX(i), p.getZ(i)]; const k = 1 + noise(x * 1.9 + 3, z * 1.9, 52) * 0.5; p.setX(i, x * k); p.setZ(i, z * k); }
+  const flat = g.toNonIndexed(); g.dispose(); flat.computeVertexNormals();
+  return dye(flat, (x, y, z) => (y > 0 ? (Math.hypot(x, z) > 0.8 ? '#cfe6f2' : '#eef5fb') : '#4f9fc4'));
+}
+/** A jetty over the sea, toward -X from its own place. */
+function jetty(): THREE.BufferGeometry {
+  const wood = mixed('#6b4d33', '#a88560');
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 44; i++) parts.push(box(0.44, 0.09, 2.5, -i * 0.5, 0.92, 0, wood((i * 7 % 5) / 5).clone()));
+  for (let i = 0; i < 8; i++) for (const z of [-1.1, 1.1]) parts.push(round(0.13, 0.16, 7, 8, -i * 3.05 - 0.3, -2 + (i % 2) * 0.35, z, wood(0.2).clone()));
+  for (const z of [-0.95, 0.95]) parts.push(box(21.8, 0.18, 0.16, -10.8, 0.78, z, wood(0.1).clone()));
+  return join(parts);
+}
+
 /** The buildings of each place. `lights` are the pieces that shine. */
 const BUILDINGS: Record<string, () => { solid: THREE.BufferGeometry; lights?: THREE.BufferGeometry; count: number; from: number; seed: number }[]> = {
   costa: () => {
@@ -425,20 +508,48 @@ function pads(track: Track, time: THREE.IUniform<number>): THREE.Object3D[] {
   });
 }
 
+/** Where the jetty of Costa leaves the shore. */
+const PIER = [-23, 34] as const;
+/** Rocks that come out of the sea near the shore, away from the jetty. */
+function inSea(land: Land): Place[] {
+  const rand = randomOf(65);
+  const places: Place[] = [];
+  for (let tries = 0; tries < 400 && places.length < 20; tries++) {
+    const [x, z, size, turn] = [-20 - rand() * 45, land.center[1] - 110 + rand() * 220, rand(), rand() * 6.283];
+    const y = land.height(x, z);
+    if (y < SEA - 0.1 && y > SEA - 2.2 && Math.abs(z - PIER[1]) > 6 && places.every((p) => Math.hypot(p.x - x, p.z - z) > 5)) places.push({ x, y, z, size, turn });
+  }
+  return places;
+}
+/** Ice that rises and tilts with the waves. */
+function floating(stage: Stage, level: number): THREE.MeshStandardMaterial {
+  const m = plain(0.32);
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uTime = stage.time;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec3 root = instanceMatrix[3].xyz; transformed.y += sin(uTime * .9 + root.x * .5 + root.z * .3) * .035 + position.x * sin(uTime * .7 + root.z) * .03 + position.z * cos(uTime * .6 + root.x) * .03;
+      #endif`);
+  };
+  return lapped(m, stage, level, 0.8, 0.35);
+}
+
 /** Everything that stands still around the karts. */
 export function world(stage: Stage, track: Track): THREE.Group {
   const { id } = track;
   const look = LOOKS[id]!;
-  const land = landOf(track);
+  const ponds = PONDS[id];
+  const land = ponds ? dug(track, landOf(track), ponds) : landOf(track);
   const { quality, time, sky } = stage;
   const g = new THREE.Group();
   g.add(landMesh(stage, land, look, id), road(stage, track, look), ...edges(stage, track), gantry(track), ...arrows(track), ...pads(track, time));
   if (id === 'costa') g.add(sea(stage, land));
+  if (ponds) g.add(pondWater(stage, land, ponds, look.weather.power));
 
   // Buildings first: the plants leave them room.
   const solid = plain(0.82);
   const light = shining(4);
-  const taken: { x: number; z: number; r: number }[] = [];
+  const taken: { x: number; z: number; r: number }[] = ponds ? ponds.pools.map(([x, z, r]) => ({ x, z, r: r * 1.6 })) : [{ x: PIER[0], z: PIER[1], r: 4 }];
   for (const { solid: model, lights, count, from, seed } of BUILDINGS[id]!()) {
     model.computeBoundingSphere();
     const r = model.boundingSphere!.radius;
@@ -455,19 +566,29 @@ export function world(stage: Stage, track: Track): THREE.Group {
   const free = (_: number, x: number, z: number) => taken.every((t) => Math.hypot(t.x - x, t.z - z) > t.r + 1);
   const many = (n: number) => Math.round(n * quality.detail);
   const leaf = plantMaterial(time);
+  /** For what stands in the water or by it. */
+  const near = lapped(plantMaterial(time), stage, ponds?.level ?? SEA, ponds ? 3 : 2.2, 0.5);
   if (id === 'costa') {
     g.add(...plant(stage, scatter(track, land, 230, 3, 3.5, 62, free), palm(true), palm(false), leaf, [0.75, 1.3], { swap: 55 }),
       ...plant(stage, scatter(track, land, many(2600), 5, 0.9, 26, (y, x, z) => free(y, x, z) && x > -17), leaves(9, 0.75, 0.05, 0.4, '#24501a', '#93b43e', 0.22), null, leaf, [0.7, 1.5], { gone: 85, shadows: false }),
       ...plant(stage, scatter(track, land, many(260), 6, 1.8, 45, free), leaves(26, 1.25, 0.15, 1.1, '#1f4a1c', '#5f9a35', 0.12), leaves(12, 1.25, 0.2, 1.1, '#1f4a1c', '#5f9a35', 0.12), leaf, [0.6, 1.4]),
-      ...plant(stage, scatter(track, land, 90, 7, 1.5, 40, free), rocks('#5a554d', '#a39c8e', 3), rocks('#5a554d', '#a39c8e', 1), leaf, [0.35, 1.7], { sink: 0.3 }));
+      ...plant(stage, scatter(track, land, 90, 7, 1.5, 40, free), rocks('#5a554d', '#a39c8e', 3), rocks('#5a554d', '#a39c8e', 1), leaf, [0.35, 1.7], { sink: 0.3 }),
+      ...plant(stage, inSea(land), rocks('#4d4a45', '#8f897d', 3), rocks('#4d4a45', '#8f897d', 1), near, [1.1, 3], { sink: 0.15 }),
+      ...plant(stage, [{ x: PIER[0], y: 0, z: PIER[1], size: 0, turn: 0 }], jetty(), null, near, [1, 1], { sink: 0 }));
   } else if (id === 'desierto') {
     g.add(...plant(stage, scatter(track, land, 130, 3, 3, 65, free), cactus(true), cactus(false), leaf, [0.65, 1.45], { swap: 60 }),
       ...plant(stage, scatter(track, land, many(170), 5, 1.4, 50, free), leaves(22, 1, 0.1, 0.95, '#4d6b4a', '#a9b97a', 0.02), leaves(9, 1, 0.16, 0.95, '#4d6b4a', '#a9b97a', 0.02), leaf, [0.6, 1.3]),
       ...plant(stage, scatter(track, land, many(1100), 6, 0.8, 28, free), leaves(8, 0.6, 0.025, 0.4, '#94773a', '#dcc27c', 0.18), null, leaf, [0.6, 1.3], { gone: 75, shadows: false }),
-      ...plant(stage, scatter(track, land, 160, 7, 1.5, 60, free), rocks('#8a4a2a', '#d08a55', 3), rocks('#8a4a2a', '#d08a55', 1), leaf, [0.35, 2.4], { sink: 0.3 }));
+      ...plant(stage, scatter(track, land, 160, 7, 1.5, 60, free), rocks('#8a4a2a', '#d08a55', 3), rocks('#8a4a2a', '#d08a55', 1), leaf, [0.35, 2.4], { sink: 0.3 }),
+      ...plant(stage, beside(track, land, ponds!, 34, 61, 1.08, 1.55, 2.4), palm(true), palm(false), near, [0.6, 1.15], { swap: 60 }),
+      ...plant(stage, beside(track, land, ponds!, many(420), 62, 0.93, 1.3), leaves(9, 1.5, 0.045, 0.5, '#2f5a22', '#8fae48', 0.2), null, near, [0.6, 1.3], { gone: 110, shadows: false }),
+      ...plant(stage, beside(track, land, ponds!, 22, 63, 0.78, 1.15, 2), rocks('#7a4a30', '#c08a5c', 3), rocks('#7a4a30', '#c08a5c', 1), near, [0.4, 1.3], { sink: 0.25 }));
   } else {
     g.add(...plant(stage, scatter(track, land, 330, 3, 3.5, 75, free), pine(true), pine(false), leaf, [0.7, 1.6], { swap: 55 }),
-      ...plant(stage, scatter(track, land, 130, 7, 1.5, 50, free), rocks('#474c55', '#8d949e', 3, true), rocks('#474c55', '#8d949e', 1, true), leaf, [0.4, 2], { sink: 0.3 }));
+      ...plant(stage, scatter(track, land, 130, 7, 1.5, 50, free), rocks('#474c55', '#8d949e', 3, true), rocks('#474c55', '#8d949e', 1, true), leaf, [0.4, 2], { sink: 0.3 }),
+      ...plant(stage, beside(track, land, ponds!, 26, 63, 0.85, 1.25, 2), rocks('#474c55', '#8d949e', 3, true), rocks('#474c55', '#8d949e', 1, true), near, [0.4, 1.3], { sink: 0.25 }),
+      // The plates float: all at the height of the water, whatever the bottom.
+      ...plant(stage, beside(track, land, ponds!, 60, 64, 0, 1, 2.5).map((p) => ({ ...p, y: ponds!.level })), floe(), null, floating(stage, ponds!.level), [0.7, 2.3], { sink: -0.02 }));
   }
   // What the air carries.
   const day = sky.light.clone().multiplyScalar(0.8);
