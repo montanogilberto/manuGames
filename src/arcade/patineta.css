@@ -1,0 +1,17 @@
+/* patinetaGMO: points, places and the combo. The rest comes from arcade.css. */
+.park .race b { font-size: 34px; }
+.park .race [data-hurry] { color: var(--star); font-weight: 800; }
+.places { top: 12px; right: max(12px, env(safe-area-inset-right)); display: grid; gap: 3px; margin: 0; padding: 8px 12px; width: min(46vw, 270px); list-style: none; border-radius: var(--r); background: #14171ccc; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.places li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.places li[data-me] { color: var(--star); }
+.places i { width: 10px; height: 10px; border-radius: 50%; } .places span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.combo { left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: grid; justify-items: center; gap: 2px; width: min(92vw, 560px); text-align: center; pointer-events: none; font-weight: 800; color: #fff; text-shadow: 0 2px 0 #0009, 0 0 14px #000a; font-variant-numeric: tabular-nums; }
+.combo b { font-size: 46px; line-height: 1; font-weight: 900; } .combo b em { font-style: normal; color: var(--star); }
+.combo small { font-size: 16px; } .combo > i { display: block; height: 8px; border-radius: 4px; background: var(--star); box-shadow: 0 0 0 2px #0008; }
+.combo[data-kind='kept'] b { color: #7df0a4; animation: pop .3s; } .combo[data-kind='fell'] b { color: #ff9b8f; animation: pop .3s; }
+@media (max-width: 600px) {
+  .places { font-size: 12px; padding: 6px 10px; } .places li:nth-child(n+4):not([data-me]) { display: none; }
+  .combo { bottom: auto; top: 24%; } .combo b { font-size: 36px; } .combo small { font-size: 14px; }
+}
+@media (max-height: 480px) { .places li:nth-child(n+4):not([data-me]) { display: none; } .combo { bottom: 12px; width: 46vw; } .combo b { font-size: 32px; } }
+@media (prefers-reduced-motion: reduce) { .combo b { animation: none !important; } }
