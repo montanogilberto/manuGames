@@ -36,7 +36,11 @@ Deja `build/kart.rbxl` y `build/skate.rbxl`. La prueba usa un Roblox de mentira 
 
 ## Publicar
 
-Con Studio: abre el `.rbxl` y usa **File → Publish to Roblox**.
+Con Studio: abre [`lugares/kartGMO.rbxl`](lugares/kartGMO.rbxl) o [`lugares/patinetaGMO.rbxl`](lugares/patinetaGMO.rbxl) y usa **File → Publish to Roblox**. Son copias ya armadas; si cambias el código, corre `./test.sh` y cópialas otra vez:
+
+```bash
+cp build/kart.rbxl lugares/kartGMO.rbxl && cp build/skate.rbxl lugares/patinetaGMO.rbxl
+```
 
 Con una llave de Open Cloud que tenga el permiso de escritura de `universe-places` en esa experiencia, en la variable `ROBLOX_API_KEY`:
 
