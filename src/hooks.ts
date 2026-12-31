@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Game } from './games.ts';
 import { recordDown } from './session.ts';
 
-/** The page is the part after #: '' is home, 'favoritos', 'chat', 'sala', 'amigos', 'perfil', 'grupo/<code>', 'cuenta/<code>', or 'juego/<id>'. */
+/** The page is the part after #: '' is home, 'favoritos', 'chat', 'comunidad', 'amigos', 'perfil', 'grupo/<code>', 'cuenta/<code>', or 'juego/<id>'. */
 export function useRoute() {
   const read = () => location.hash.replace(/^#\/?/, '');
   const [route, setRoute] = useState(read);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SunLight } from 'three/addons/lights/SunLight.js';
-import { baker } from './gfx/bake.ts';
+import { baker, type Surface } from './gfx/bake.ts';
 import { particles } from './gfx/particles.ts';
 import { pipeline, type Grade, type Volume } from './gfx/post.ts';
 import { Governor, qualityFor, type Quality } from './gfx/quality.ts';
@@ -10,12 +10,13 @@ export interface Setting {
   weather: Weather; grade: Grade; volume: (quality: Quality) => Volume | null; near: number; far: number;
   /** Light of the sky on everything. */ ambient: number;
   /** A field that is always in view uses one shadow map, this wide and deep. Without it, two that follow the camera: a sharp one near and one for the distance. */ field?: [number, number];
+  /** What the ground and the walls are made of. */ surfaces: readonly Surface[];
 }
 /** The 3D needs WebGL 2, and some old devices do not have it. */
 export class NoGraphics extends Error {}
 
 /** What both 3D games share: the sky, the light, the final image, the loop and cleaning up. */
-export function createStage(host: HTMLElement, { weather, grade, volume, near, far, ambient, field }: Setting) {
+export function createStage(host: HTMLElement, { weather, grade, volume, near, far, ambient, field, surfaces }: Setting) {
   let renderer: THREE.WebGLRenderer;
   // The scene is drawn apart, with its own smoothing of edges.
   try { renderer = new THREE.WebGLRenderer({ antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }); } catch { throw new NoGraphics(); }
@@ -32,7 +33,7 @@ export function createStage(host: HTMLElement, { weather, grade, volume, near, f
   host.prepend(renderer.domElement);
 
   installFog(weather);
-  const bake = baker(renderer, quality.texture);
+  const bake = baker(renderer, quality.texture, surfaces);
   const sky = makeSky(renderer, bake, weather, quality);
   const scene = new THREE.Scene();
   scene.background = sky.cube;

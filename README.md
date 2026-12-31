@@ -35,12 +35,23 @@ kartGMO, golGMO, bloquesGMO y mesaGMO (lotería, memorama y damas) viven aquí m
 | Pantallas | [`src/arcade/`](src/arcade) |
 
 - Cada juego se abre en una sala con código, enlace y QR. Si faltan personas, juega la computadora; si alguien se desconecta, lo cubre hasta que regrese (20 segundos). Quien ya no alcanza lugar, mira.
-- Las salas avisan solas a **Amigos** y a la **Sala**: no hay que pegar el código, y quién puede unirse se decide ahí. Los apodos salen de las mismas listas.
+- **Jugar** y **Crear sala** abren una sala propia. **Nueva sala**, dentro de ella, la cambia por otra con las mismas opciones.
+- Las salas avisan solas a **Amigos** y a la **Comunidad**: no hay que pegar el código, y quién puede unirse se decide ahí. Los apodos salen de las mismas listas.
 - Van por WebSocket en `/api/arcade`. En kartGMO, la página y el servidor usan la misma función `drive`: cada quien ve su kart responder al instante y el servidor corrige.
 - `GET /api/arcade/online` dice cuánta gente hay en cada juego.
 - Límites: 300 salas y 30 partidas 3D a la vez.
 
 Para agregar otro: sus opciones en `SETTINGS` ([`protocol.ts`](shared/arcade/protocol.ts)), un `Kind` en [`kinds.ts`](server/arcade/kinds.ts), su pantalla en `SCREENS` ([`ArcadeApp.tsx`](src/arcade/ArcadeApp.tsx)), y su entrada en `shared/catalog.ts` y `src/games.ts` con `...here('id')`.
+
+### Gráficos de kartGMO y golGMO
+
+Todo se genera en el dispositivo: no se descarga ningún modelo, textura ni cielo. Los gráficos nunca cambian el juego; quien decide sigue siendo el servidor.
+
+- `src/arcade/scene.ts` arma lo que comparten los dos juegos. En `src/arcade/gfx/` están el cielo y la niebla (`atmosphere.ts`, `sky.ts`), las texturas PBR (`bake.ts`), las partículas (`particles.ts`), la imagen final (`post.ts`), las formas (`shapes.ts`) y los niveles (`quality.ts`).
+- Las pistas están en `kartWorld.ts`, los karts en `kartScene.ts`, el estadio en `stadium.ts` y los jugadores en `footballer.ts`. El relieve sale de `shared/arcade/land.ts` y es igual para todos.
+- Hay tres niveles: Bajos, Medios y Altos. En Automáticos se elige según el dispositivo. Si el juego va lento, baja primero la resolución y luego quita efectos; cuando se recupera, vuelve a subir.
+- La primera vez, el navegador tiene que compilar los shaders. Por eso la sala los prepara mientras se espera (`warm.ts`). Cada material distinto cuesta tiempo: reutiliza los de `shapes.ts` y anota en `surfaces` las texturas que use la escena.
+- Para ver los cuadros por segundo en cualquier dispositivo, agrega `?fps` a la dirección: `/jugar/?fps#kartgmo:costa`.
 
 ## Jugadores en línea
 
@@ -51,13 +62,13 @@ El menú pregunta cada 30 segundos a `GET /api/online` de cada juego, que respon
 En **Amigos**, cada quien se conecta con un apodo generado y el código de un grupo. Solo ese grupo ve quién está conectado, qué juego abrió desde el menú y qué salas están abiertas.
 
 1. Crea una sala privada dentro del juego y copia su código de 6 caracteres.
-2. Pégalo en **Mi sala** y elige quién puede unirse: solo a quien invites (así empieza), tu grupo o cualquiera en la [Sala](#sala). A ellos les aparece **Unirse**; el servidor revisa que haya lugar y solo entonces entrega el código.
+2. Pégalo en **Mi sala** y elige quién puede unirse: solo a quien invites (así empieza), tu grupo o cualquiera en la [Comunidad](#comunidad). A ellos les aparece **Unirse**; el servidor revisa que haya lugar y solo entonces entrega el código.
 3. La sala se quita de la lista al cerrarla, al desconectarte o a los 10 minutos.
 
 Reglas que hay que conservar, porque los juegos pueden atraer a menores:
 
 - Nadie aparece hasta que toca el botón para conectarse, y solo se entra a salas que su dueño abrió.
-- Sin texto libre. En la [Sala](#sala) solo se habla con frases de una lista, y el servidor rechaza cualquier otra cosa. La única conversación abierta es la [voz del grupo](#voz-del-grupo): nadie entra sin tocar **Entrar a la voz**, y solo la oye quien también entró. Los apodos salen de las listas de [`shared/friends.ts`](shared/friends.ts) y el servidor rechaza cualquier otro.
+- Sin texto libre. En la [Comunidad](#comunidad) solo se habla con frases de una lista, y el servidor rechaza cualquier otra cosa. La única conversación abierta es la [voz del grupo](#voz-del-grupo): nadie entra sin tocar **Entrar a la voz**, y solo la oye quien también entró. Los apodos salen de las listas de [`shared/friends.ts`](shared/friends.ts) y el servidor rechaza cualquier otro.
 - Los códigos no se escriben en registros ni viajan al servidor en la dirección: el enlace de un grupo los lleva después del `#`. Los botones **WhatsApp** y **SMS** abren la app de la persona con ese enlace ya escrito; ella elige a quién enviarlo. El menú no envía mensajes ni pide teléfonos. El **QR** lleva el mismo enlace y se dibuja en el navegador.
 
 Límites conocidos:
@@ -70,7 +81,7 @@ Límites conocidos:
 
 El avatar de arriba abre **Perfil**: apodo, skin, juegos recientes y favoritos. Sin una cuenta, todo se guarda solo en ese navegador.
 
-La skin cambia el fondo y el adorno del avatar, y la ven los demás en Amigos, la Sala y el chat. Salen de la lista de [`shared/skins.ts`](shared/skins.ts) y el servidor rechaza cualquier otra. Son solo del menú: las de fightGMO se crean dentro del juego.
+La skin cambia el fondo y el adorno del avatar, y la ven los demás en Amigos, la Comunidad y el chat. Salen de la lista de [`shared/skins.ts`](shared/skins.ts) y el servidor rechaza cualquier otra. Son solo del menú: las de fightGMO se crean dentro del juego.
 
 ### GMUs
 
@@ -98,9 +109,9 @@ Sirven para tener el mismo perfil en otro equipo. Son opcionales y **no guardan 
 - Viven en `smartloans_backend` (`POST /gamePlayers`, tabla `gamePlayers`) y usan `GAME_MENU_BACKEND_URL` y `GAME_MENU_KEY`. Sin esas variables, el sitio publicado avisa que no están disponibles; en `npm run dev` duran hasta reiniciar.
 - Como máximo se crean 500 al día.
 
-### Sala
+### Comunidad
 
-Es el punto de encuentro de toda la plataforma, no de un juego. Quien toca **Entrar a la sala** ve a los demás que entraron (hasta 100): avatar, estado (en línea, jugando, ausente), juego y mundo, y si puede unirse. Hay chat con frases para todos o para el grupo, invitaciones y avisos. Quien no entra no aparece ni ve a nadie. El mismo chat está también en **Inicio** y en **Chat**, en el menú; entrar ahí es entrar a la Sala.
+Es el punto de encuentro de toda la plataforma, no de un juego. Quien toca **Entrar a la Comunidad** ve a los demás que entraron (hasta 100): avatar, estado (en línea, jugando, ausente), juego y mundo, y si puede unirse. Hay chat con frases para todos o para el grupo, invitaciones y avisos. Quien no entra no aparece ni ve a nadie. El mismo chat está también en **Inicio** y en **Chat**, en el menú; entrar ahí es entrar a la Comunidad.
 
 - Usa un WebSocket en `/api/live`. Si se corta, regresa solo; sin conexión, la persona sale a los 20 segundos.
 - Una invitación abre una partida privada solo a esa persona, por 2 minutos.
@@ -120,7 +131,7 @@ POST /api/games/match      Authorization: Bearer LLAVE
 { "session": "id-de-la-partida", "host": "BOLETO", "guests": ["BOLETO"], "code": "ABC234", "players": 1, "max": 2, "place": "Mundo 1 · Nivel 6" }
 ```
 
-La respuesta trae los apodos por boleto (`{ "nicks": { "BOLETO": "Jaguar Veloz 27" } }`). El juego debe mostrar esos y no un nombre escrito a mano, porque en la Sala se encuentran desconocidos.
+La respuesta trae los apodos por boleto (`{ "nicks": { "BOLETO": "Jaguar Veloz 27" } }`). El juego debe mostrar esos y no un nombre escrito a mano, porque en la Comunidad se encuentran desconocidos.
 
 `code` va en `null` si ahora no puede entrar nadie. Al terminar: `POST /api/games/end` con `{ "session": "id-de-la-partida" }`.
 

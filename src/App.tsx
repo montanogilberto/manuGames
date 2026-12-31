@@ -119,6 +119,13 @@ export function App() {
     );
   };
 
+  /** The games of this site open right in a new room of one's own. The others create theirs inside, without a link to do it from here. */
+  const create = (game: Game) => {
+    if (!game.here) return null;
+    const link = launch(game, game.start, `${game.id}:room`);
+    return <a className="plain" {...link}>{link['aria-busy'] ? <><span className="spinner" />Creando…</> : <><Icon name="room" />Crear sala</>}</a>;
+  };
+
   /** Enters someone's match, once the server says there is a seat. */
   const join = async (host: string) => {
     if (asking) return;
@@ -200,7 +207,7 @@ export function App() {
       <>
         {section('Amigos', <FriendsRow friends={friends} join={joinButton} />)}
         <Stage games={[...recentGames, ...popular.filter((g) => !recentGames.includes(g))]} played={recentGames.length} activity={activity}
-          actions={(g) => <>{play(g, recentGames.includes(g) ? 'Seguir jugando' : 'Jugar')}{star(g)}</>} />
+          actions={(g) => <>{play(g, recentGames.includes(g) ? 'Seguir jugando' : 'Jugar')}{create(g)}{star(g)}</>} />
         {section('Chat', <MenuChat friends={friends} />)}
         {section('Descubre más', (
           <>
@@ -257,7 +264,7 @@ export function App() {
             {live(game.id).players !== null && <div><dt>Jugando ahora</dt><dd>{live(game.id).players}</dd></div>}
             <div><dt>Servidor</dt><dd>{status(game)}</dd></div>
           </dl>
-          <div className="actions">{play(game)}{star(game)}</div>
+          <div className="actions">{play(game)}{create(game)}{star(game)}</div>
         </div>
       </div>
       {game.modes.length > 0 && section('Modos de juego', (
@@ -283,7 +290,9 @@ export function App() {
   const selected = route.startsWith('juego/') ? GAMES.find((g) => g.id === route.slice(6)) : undefined;
   const invited = route.startsWith('grupo/') ? cleanGroup(route.slice(6)) : '';
   const onFriends = route === 'amigos' || invited !== '';
-  const page = query.trim() ? results() : selected ? gamePage(selected) : route === 'favoritos' ? favoritesPage() : route === 'perfil' || route.startsWith('cuenta/') ? profilePage() : route === 'sala' ? <LobbyPage friends={friends} join={(id) => void join(id)} /> : route === 'chat' ? <><h1>Chat</h1><MenuChat friends={friends} /></> : onFriends ? <FriendsPage friends={friends} invited={invited} last={recent[0]} join={joinButton} /> : home();
+  // It was called 'sala' before: old links still open it.
+  const onCommunity = route === 'comunidad' || route === 'sala';
+  const page = query.trim() ? results() : selected ? gamePage(selected) : route === 'favoritos' ? favoritesPage() : route === 'perfil' || route.startsWith('cuenta/') ? profilePage() : onCommunity ? <LobbyPage friends={friends} join={(id) => void join(id)} /> : route === 'chat' ? <><h1>Chat</h1><MenuChat friends={friends} /></> : onFriends ? <FriendsPage friends={friends} invited={invited} last={recent[0]} join={joinButton} /> : home();
   const at = (here: boolean) => (here ? 'page' : undefined);
 
   return (
@@ -299,7 +308,7 @@ export function App() {
         <a href="#/" aria-current={at(route === '')}><Icon name="home" /><span>Inicio</span></a>
         <a href="#/favoritos" aria-current={at(route === 'favoritos')}><Icon name="star" /><span>Favoritos</span></a>
         <a href="#/chat" aria-current={at(route === 'chat')}><Icon name="chat" /><span>Chat</span></a>
-        <a href="#/sala" aria-current={at(route === 'sala')}><Icon name="room" /><span>Sala</span></a>
+        <a href="#/comunidad" aria-current={at(onCommunity)}><Icon name="room" /><span>Comunidad</span></a>
         <a href="#/amigos" aria-current={at(onFriends)}><Icon name="friends" /><span>Amigos</span></a>
         <hr />
         {GAMES.map((g) => <a key={g.id} className="shortcut" href={`#/juego/${g.id}`} aria-current={at(selected === g)}><img src={g.cover} alt="" /><span>{g.name}</span></a>)}

@@ -9,7 +9,7 @@ import { VoiceBubble, VoiceEntry } from './VoiceControl.tsx';
 
 type Filter = 'all' | 'mates' | 'matches';
 const FILTERS: Record<Filter, string> = { all: 'Todos', mates: 'Mi grupo', matches: 'Partidas abiertas' };
-const PRIVACY: Record<Privacy, string> = { private: 'Solo a quien yo invite', group: 'Mi grupo', public: 'Cualquiera en la sala' };
+const PRIVACY: Record<Privacy, string> = { private: 'Solo a quien yo invite', group: 'Mi grupo', public: 'Cualquiera en la Comunidad' };
 const STATE: Record<LobbyPerson['state'], string> = { online: 'En línea', playing: 'Jugando', away: 'Ausente' };
 const gameOf = (id: string | null | undefined) => GAMES.find((g) => g.id === id);
 
@@ -109,8 +109,8 @@ export function MenuChat({ friends }: { friends: Friends }) {
     <div className="panel chat">
       <div className="row"><Avatar nick={friends.nick} skin={friends.skin} /><strong className="nick">{friends.nick}</strong></div>
       <p>Saluda y ponte de acuerdo para jugar.</p>
-      <p className="note flat">Al entrar, todos en la sala ven tu apodo y el juego que abras desde aquí.</p>
-      {link === 'on' && <p className="status up">{count === 1 ? '1 persona en la sala' : `${count} personas en la sala`}</p>}
+      <p className="note flat">Al entrar, todos en la Comunidad ven tu apodo y el juego que abras desde aquí.</p>
+      {link === 'on' && <p className="status up">{count === 1 ? '1 persona en la Comunidad' : `${count} personas en la Comunidad`}</p>}
       {friends.error && <p className="problem" role="alert">{friends.error}</p>}
       <button className="play" type="button" disabled={entering} aria-busy={entering} onClick={() => void enter()}>{entering ? <><span className="spinner" />Conectando…</> : 'Entrar al chat'}</button>
     </div>
@@ -126,14 +126,14 @@ export function LobbyPage({ friends, join }: { friends: Friends; join: (host: st
   if (!inside) {
     return (
       <>
-        <h1>Sala</h1>
+        <h1>Comunidad</h1>
         <div className="panel">
           <div className="row"><Avatar nick={friends.nick} skin={friends.skin} /><strong className="nick">{friends.nick}</strong></div>
           <p>Encuentra con quién jugar: mira quién está conectado, en qué juego anda y únete a su partida.</p>
-          <p className="note flat">Al entrar, todos en la sala ven tu apodo y el juego que abras desde aquí. A tus partidas solo entra quien tú decidas.</p>
-          {link === 'on' && <p className="status up">{count === 1 ? '1 persona en la sala' : `${count} personas en la sala`}</p>}
+          <p className="note flat">Al entrar, todos en la Comunidad ven tu apodo y el juego que abras desde aquí. A tus partidas solo entra quien tú decidas.</p>
+          {link === 'on' && <p className="status up">{count === 1 ? '1 persona en la Comunidad' : `${count} personas en la Comunidad`}</p>}
           {friends.error && <p className="problem" role="alert">{friends.error}</p>}
-          <button className="play" type="button" disabled={entering} aria-busy={entering} onClick={() => void enter()}>{entering ? <><span className="spinner" />Conectando…</> : 'Entrar a la sala'}</button>
+          <button className="play" type="button" disabled={entering} aria-busy={entering} onClick={() => void enter()}>{entering ? <><span className="spinner" />Conectando…</> : 'Entrar a la Comunidad'}</button>
         </div>
       </>
     );
@@ -145,7 +145,7 @@ export function LobbyPage({ friends, join }: { friends: Friends; join: (host: st
     .sort((a, b) => Number(b.me) - Number(a.me) || Number(b.mate) - Number(a.mate) || Number(!!b.match?.open) - Number(!!a.match?.open) || a.nick.localeCompare(b.nick));
   return (
     <>
-      <div className="row"><h1>Sala</h1><span className="status up">{count} en línea</span></div>
+      <div className="row"><h1>Comunidad</h1><span className="status up">{count} en línea</span></div>
       {link !== 'on' && <p className="wait" role="status"><span className="spinner" />Reconectando… La lista puede estar atrasada.</p>}
       <div className="lobby">
         <section>
@@ -155,7 +155,7 @@ export function LobbyPage({ friends, join }: { friends: Friends; join: (host: st
           </div>
           {shown.length === 0 && <p className="note flat">{filter === 'matches' ? 'No hay partidas abiertas en este momento.' : 'No hay nadie aquí.'}</p>}
           <ul className="people">{shown.map((p) => <PersonCard key={p.id} person={p} join={join} canInvite={!!me?.match && me.match.players < me.match.max} />)}</ul>
-          {count === 1 && <p className="note flat">Eres la única persona en la sala por ahora.</p>}
+          {count === 1 && <p className="note flat">Eres la única persona en la Comunidad por ahora.</p>}
         </section>
         <section><h2>Chat</h2><Chat /></section>
       </div>
@@ -172,7 +172,7 @@ export function LobbyPage({ friends, join }: { friends: Friends; join: (host: st
         </section>
         <section><h2>Voz</h2><VoiceEntry /></section>
       </div>
-      <button className="plain leave" type="button" disabled={doing !== null} aria-busy={doing === 'exit'} onClick={() => lobby.exit()}>{doing === 'exit' ? <><span className="spinner" />Saliendo…</> : 'Salir de la sala'}</button>
+      <button className="plain leave" type="button" disabled={doing !== null} aria-busy={doing === 'exit'} onClick={() => lobby.exit()}>{doing === 'exit' ? <><span className="spinner" />Saliendo…</> : 'Salir de la Comunidad'}</button>
     </>
   );
 }

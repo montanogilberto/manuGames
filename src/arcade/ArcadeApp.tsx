@@ -55,6 +55,7 @@ function TopBar({ game, children }: { game: ArcadeId; children?: ReactNode }) {
 }
 
 function Invite({ room }: { room: RoomView }) {
+  const doing = useNet((s) => s.doing);
   const [copied, setCopied] = useState('');
   const link = `${location.origin}/jugar/#${room.game}/${room.code}`;
   const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied('Enlace copiado.'); } catch { setCopied('No se pudo copiar. Comparte el código a mano.'); } };
@@ -69,6 +70,8 @@ function Invite({ room }: { room: RoomView }) {
           <button className="plain small" type="button" onClick={() => void copy()}>Copiar enlace</button>
         </div>
         <p className="note flat" role="status">{copied || 'Compártelo solo con personas que conoces.'}</p>
+        <button className="plain small" type="button" disabled={doing !== null} aria-busy={doing === 'create'} onClick={() => net.renew()}><Busy on={doing === 'create'} text="Creando…">Nueva sala</Busy></button>
+        <p className="note flat">Sales de esta sala y abres otra con un código nuevo.</p>
       </div>
     </section>
   );
@@ -112,7 +115,7 @@ function Lobby({ room, warming }: { room: RoomView; warming: boolean }) {
         </section>
         <section><h2>Cómo se juega</h2><ul className="help">{help.map((h) => <li key={h}>{h}</li>)}</ul></section>
       </div>
-      <Invite room={room} />
+      <Invite key={room.code} room={room} />
     </main>
   );
 }

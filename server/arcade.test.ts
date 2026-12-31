@@ -72,6 +72,27 @@ test('a room: enter by code, only the host decides, and a seat survives a cut', 
   assert.equal(a.last('refused')!.code, 'NO_ROOM');
 });
 
+test('a new room from inside another: the guest stays, and nobody loses a room when there is no space for more', () => {
+  const { page, rooms } = world();
+  const [a, b] = [page(), page()];
+  a.say({ t: 'create', game: 'mesagmo', options: { play: 'damas' } });
+  const old = a.room();
+  b.say({ t: 'enter', game: 'mesagmo', code: old.code });
+  a.say({ t: 'create', game: 'mesagmo', options: old.options });
+  assert.notEqual(a.room().code, old.code);
+  assert.deepEqual(a.room().options, old.options);
+  assert.equal(b.room().code, old.code);
+  assert.deepEqual(b.room().players.map((p) => [p.me, p.host]), [[true, true]]);
+  for (let i = 0; i < 298; i++) page().say({ t: 'create', game: 'mesagmo' });
+  const mine = a.room().code;
+  a.say({ t: 'create', game: 'mesagmo' });
+  assert.equal(a.last('refused')!.code, 'SERVER_BUSY');
+  a.say({ t: 'options', options: { play: 'loteria' } });
+  assert.equal(a.room().code, mine);
+  assert.equal(a.room().options.play, 'loteria');
+  assert.equal(rooms.online().mesagmo, 300);
+});
+
 test('the group sees the room, and its nicknames are those of the platform', () => {
   const { page, presence, pass } = world();
   const host = presence.connect('Jaguar Veloz 27', undefined);

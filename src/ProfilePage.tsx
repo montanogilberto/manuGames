@@ -44,7 +44,7 @@ export function ProfilePage({ friends, account, given, children }: { friends: Fr
       )}
       <section>
         <h2>Tu skin</h2>
-        <p className="note">Así te ven en Amigos, la Sala y el chat.</p>
+        <p className="note">Así te ven en Amigos, la Comunidad y el chat.</p>
         <div className="skins" role="group" aria-label="Skins">
           {(Object.keys(SKINS) as SkinId[]).map((id) => (
             <button type="button" key={id} aria-pressed={skin === id} data-wanted={wanted === id || undefined} disabled={buying || (purse.purse === null && !owns(purse, id))} onClick={() => pick(id)}>

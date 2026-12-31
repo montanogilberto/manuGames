@@ -16,7 +16,7 @@ const bank = (color: Rgb, dense: number, low: number, wind: string): Volume['cod
     float mu = max(0., dot(dir, uSun)); return vec4(vec3(${color.map((c) => c.toFixed(3)).join(', ')}) * (.55 + 1.7 * mu * mu * mu * mu) * d, d);
   }`;
 
-interface Look extends Omit<Setting, 'volume' | 'near' | 'far'> { mist: Volume; ground: Surface; tint: Rgb; second: Surface; secondTint: Rgb; rock: Rgb; /** From where on the ground is steep enough to be rock. */ steep: number; dust: string; road: Rgb }
+interface Look extends Omit<Setting, 'volume' | 'near' | 'far' | 'surfaces'> { mist: Volume; ground: Surface; tint: Rgb; second: Surface; secondTint: Rgb; rock: Rgb; /** From where on the ground is steep enough to be rock. */ steep: number; dust: string; road: Rgb }
 export const LOOKS: Record<string, Look> = {
   // Afternoon by the sea.
   costa: {
@@ -40,7 +40,7 @@ export const LOOKS: Record<string, Look> = {
     ground: 'snow', tint: [1, 1, 1], second: 'snow', secondTint: [0.86, 0.92, 1], rock: [0.42, 0.5, 0.64], steep: 0.83, dust: '#eef5ff', road: [0.95, 1.02, 1.12],
   },
 };
-export const settingOf = (id: string): Setting => { const l = LOOKS[id]!; return { weather: l.weather, grade: l.grade, ambient: l.ambient, volume: () => l.mist, near: 0.4, far: 1400 }; };
+export const settingOf = (id: string): Setting => { const l = LOOKS[id]!; return { weather: l.weather, grade: l.grade, ambient: l.ambient, volume: () => l.mist, surfaces: ['asphalt', 'rock', 'concrete', l.ground, l.second, ...(id === 'costa' ? ['water' as const] : [])], near: 0.4, far: 1400 }; };
 
 const glsl = (c: Rgb) => `vec3(${c.map((v) => v.toFixed(3)).join(', ')})`;
 /** Light gathered by the waves on the bottom of the sea. */
