@@ -6,6 +6,7 @@ import { WebSocket } from 'ws';
 import { emptyGrid, fits, PIECES, put, SIDE } from '../shared/arcade/bloques.ts';
 import { drive, gridKart, trackOf } from '../shared/arcade/kart.ts';
 import { movesFor, play, startBoard, winning, type DamasView, type LoteriaView, type MemoramaView } from '../shared/arcade/mesa.ts';
+import type { ToClient } from '../shared/lobby.ts';
 import { optionsOf, type FromArcade, type RoomView } from '../shared/arcade/protocol.ts';
 import { Bloques } from './arcade/bloques.ts';
 import { Football } from './arcade/gol.ts';
@@ -13,6 +14,7 @@ import { KartRace } from './arcade/kart.ts';
 import { KINDS } from './arcade/kinds.ts';
 import { Damas, Loteria, Memorama } from './arcade/mesa.ts';
 import { Rooms, type Match } from './arcade/rooms.ts';
+import { Lobby, type Wire as MenuWire } from './lobby.ts';
 import { platform } from './platform.ts';
 import { Presence } from './presence.ts';
 
@@ -24,7 +26,8 @@ function world() {
   let time = 1_000_000;
   const now = () => time;
   const presence = new Presence(now);
-  const rooms = new Rooms(KINDS, presence, now);
+  const lobby = new Lobby(presence, now);
+  const rooms = new Rooms(KINDS, presence, now, null, lobby);
   const page = () => {
     const got: FromArcade[] = [];
     const wire = { send: (m: FromArcade) => { got.push(m); } };
@@ -32,7 +35,8 @@ function world() {
     return { wire, got, last, say: (m: Record<string, unknown>) => rooms.handle(wire, m), room: (): RoomView => last('room')! };
   };
   const pass = (ms: number) => { const end = time + ms; while (time < end) { time = Math.min(end, time + 100); rooms.tick(); if (time % 1000 < 100) rooms.sweep(); } };
-  return { presence, rooms, page, pass };
+  const menu = (token: string) => { const got: ToClient[] = []; const wire: MenuWire = { send: (m) => { got.push(m); } }; lobby.hello(wire, token); return { got, close: () => lobby.bye(wire, token), say: (m: Record<string, unknown>) => lobby.handle(wire, token, m) }; };
+  return { presence, rooms, page, pass, menu };
 }
 
 test('a room: enter by code, only the host decides, and a seat survives a cut', () => {
@@ -109,6 +113,46 @@ test('the group sees the room, and its nicknames are those of the platform', () 
   assert.equal(seen()?.game, 'golgmo');
   a.say({ t: 'leave' });
   assert.equal(seen(), null);
+});
+
+test('the host invites someone of the group from the room, without sharing the code', () => {
+  const { page, presence, pass, menu } = world();
+  const host = presence.connect('Jaguar Veloz 27', undefined);
+  const mate = presence.connect('Lobo Audaz 31', host.group);
+  const stranger = presence.connect('Puma Tenaz 55', undefined);
+  menu(host.token); menu(stranger.token);
+  const there = menu(mate.token);
+  const id = (nick: string, of: string) => presence.beat(of, null).people.find((p) => p.nick === nick)!.id;
+  const [mateId, strangerId] = [id('Lobo Audaz 31', mate.token), id('Puma Tenaz 55', stranger.token)];
+
+  const [a, b, alone] = [page(), page(), page()];
+  a.say({ t: 'create', game: 'kartgmo', nick: 'Jaguar Veloz 27', ticket: host.ticket });
+  assert.deepEqual(a.last('mates')!.mates!.map((p) => [p.nick, p.invited]), [['Lobo Audaz 31', false]]);
+  a.say({ t: 'invite', to: strangerId });
+  assert.equal(a.last('refused')!.code, 'NOT_HERE');
+
+  a.say({ t: 'invite', to: mateId });
+  assert.equal(a.last('mates')!.mates![0]!.invited, true);
+  assert.equal(there.got.filter((m) => m.t === 'invited').length, 1);
+  a.say({ t: 'invite', to: mateId });
+  assert.equal(a.last('refused')!.code, 'SLOW_DOWN');
+  pass(31_000);
+  assert.equal(a.last('mates')!.mates![0]!.invited, false);
+
+  // The room is private, and the invitation is what lets them in.
+  there.say({ t: 'join', host: id('Jaguar Veloz 27', host.token) });
+  const go = there.got.find((m) => m.t === 'go');
+  assert.ok(go?.t === 'go' && go.code === a.room().code);
+  b.say({ t: 'enter', game: 'kartgmo', code: go.code, nick: 'Lobo Audaz 31', ticket: mate.ticket });
+  pass(1000);
+  assert.deepEqual(a.last('mates')!.mates, [], 'who is already in the room is not offered');
+  assert.equal(b.last('mates')!.mates, null, 'only the host invites');
+  b.say({ t: 'invite', to: mateId });
+  assert.equal(b.last('refused')!.code, 'NOT_HOST');
+
+  // Without the menu there is no group to show.
+  alone.say({ t: 'create', game: 'kartgmo', nick: 'Zorro Feliz 40' });
+  assert.equal(alone.last('mates')!.mates, null);
 });
 
 test('unknown settings are replaced by valid ones', () => {

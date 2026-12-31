@@ -127,6 +127,8 @@ export class Presence {
 
   /** The person behind a session. Throws when it is gone. */
   who(token: string): Member { return this.find(token); }
+  /** The person that a game knows by this ticket. */
+  byTicket(ticket: string): Member | undefined { this.sweep(); return ticket ? [...this.members.values()].find((m) => m.ticket === ticket) : undefined; }
   byId(id: unknown): Member | undefined { this.sweep(); return [...this.members.values()].find((m) => m.id === id); }
   gameOf(m: Member): string | null { return m.place?.game ?? m.game; }
   /** Without counting invitations, which belong to the chat room. */

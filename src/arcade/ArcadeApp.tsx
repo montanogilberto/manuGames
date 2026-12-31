@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { SETTINGS, type ArcadeId, type RoomView } from '../../shared/arcade/protocol.ts';
 import { Prize } from '../CoinCount.tsx';
+import { GAMES } from '../games.ts';
 import { Icon } from '../Icon.tsx';
 import { Avatar } from '../LobbyPage.tsx';
 import { QrCode } from '../QrCode.tsx';
@@ -54,7 +55,30 @@ function TopBar({ game, children }: { game: ArcadeId; children?: ReactNode }) {
   );
 }
 
+/** People of the group who have the menu open: one touch, and the invitation reaches them there. */
+function Mates() {
+  const mates = useNet((s) => s.mates);
+  const doing = useNet((s) => s.doing);
+  const inviting = useNet((s) => s.inviting);
+  if (!mates) return <p className="note flat">Para invitar a tus amigos con un toque, conéctate en Amigos antes de abrir el juego.</p>;
+  if (mates.length === 0) return <p className="note flat">Ahora no hay nadie más de tu grupo conectado.</p>;
+  return (
+    <ul className="people">{mates.map((p) => {
+      const busy = doing === 'invite' && inviting === p.id;
+      return (
+        <li key={p.id}>
+          <Avatar nick={p.nick} skin={p.skin} state={p.game ? 'playing' : 'online'} />
+          <div><strong>{p.nick}</strong><span>{p.game ? `En ${GAMES.find((g) => g.id === p.game)?.name ?? 'un juego'}` : 'En el menú'}</span></div>
+          <button className="play small" type="button" disabled={doing !== null || p.invited} aria-busy={busy} aria-label={`Invitar a ${p.nick}`} onClick={() => net.invite(p.id)}><Busy on={busy} text="Invitando…">{p.invited ? 'Invitado' : 'Invitar'}</Busy></button>
+        </li>
+      );
+    })}</ul>
+  );
+}
+
 function Invite({ room }: { room: RoomView }) {
+  const some = useNet((s) => (s.mates?.length ?? 0) > 0);
+  const host = room.players.find((p) => p.me)?.host ?? false;
   const doing = useNet((s) => s.doing);
   const [copied, setCopied] = useState('');
   const link = `${location.origin}/jugar/#${room.game}/${room.code}`;
@@ -62,13 +86,14 @@ function Invite({ room }: { room: RoomView }) {
   return (
     <section>
       <h2>Invita a alguien</h2>
+      {host && <Mates />}
       <div className="panel">
         <div className="field"><span>Código de la sala</span><strong className="code">{room.code}</strong></div>
-        <QrCode text={link} label={`Código QR para entrar a la sala ${room.code}`} />
         <div className="row">
           <a className="plain small" href={`https://wa.me/?text=${encodeURIComponent(`¡Vamos a jugar ${NAMES[room.game]}! Entra a mi sala: ${link}`)}`} target="_blank" rel="noopener noreferrer">WhatsApp</a>
           <button className="plain small" type="button" onClick={() => void copy()}>Copiar enlace</button>
         </div>
+        <details key={String(some)} open={!some}><summary>Código QR</summary><QrCode text={link} label={`Código QR para entrar a la sala ${room.code}`} /></details>
         <p className="note flat" role="status">{copied || 'Compártelo solo con personas que conoces.'}</p>
         <button className="plain small" type="button" disabled={doing !== null} aria-busy={doing === 'create'} onClick={() => net.renew()}><Busy on={doing === 'create'} text="Creando…">Nueva sala</Busy></button>
         <p className="note flat">Sales de esta sala y abres otra con un código nuevo.</p>

@@ -1,3 +1,5 @@
+import type { SkinId } from '../skins.ts';
+
 /** What the games that live inside manuGames say to their server, over the WebSocket /api/arcade. Every game shares the rooms. */
 
 export type ArcadeId = 'kartgmo' | 'golgmo' | 'bloquesgmo' | 'mesagmo';
@@ -55,7 +57,10 @@ export interface RoomView {
   results: Result[] | null;
 }
 
-export type ArcadeError = 'BAD_REQUEST' | 'NO_ROOM' | 'ROOM_FULL' | 'SERVER_BUSY' | 'RATE_LIMITED' | 'NOT_HOST' | 'PLAYERS' | 'ELSEWHERE';
+/** Someone of the group with the menu open, who can be invited without sharing the code. */
+export interface Mate { id: string; nick: string; skin: SkinId; /** Game they are in. */ game: string | null; /** Invited a moment ago: not again yet. */ invited: boolean }
+
+export type ArcadeError = 'BAD_REQUEST' | 'NO_ROOM' | 'ROOM_FULL' | 'SERVER_BUSY' | 'RATE_LIMITED' | 'NOT_HOST' | 'PLAYERS' | 'ELSEWHERE' | 'NOT_HERE' | 'SLOW_DOWN';
 export type ToArcade =
   | { t: 'create'; game: ArcadeId; nick: string; ticket: string; options: Options }
   | { t: 'enter'; game: ArcadeId; code: string; nick: string; ticket: string }
@@ -63,9 +68,13 @@ export type ToArcade =
   | { t: 'back'; code: string; key: string }
   | { t: 'options'; options: Options }
   | { t: 'start' | 'lobby' | 'leave' }
+  /** Sends an invitation to the menu of someone of the group. */
+  | { t: 'invite'; to: string }
   | { t: 'do'; a: unknown };
 export type FromArcade =
   | RoomView
+  /** Who the host can invite. null = not the host, or not connected in the menu. */
+  | { t: 'mates'; mates: Mate[] | null }
   /** Proves who is in this seat. Only its owner gets it. */
   | { t: 'seat'; code: string; key: string }
   | { t: 'state'; n: number; s: unknown }

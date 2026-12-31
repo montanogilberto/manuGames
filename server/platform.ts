@@ -81,7 +81,7 @@ export function platform({ trustProxy = false, env = process.env }: PlatformOpti
     });
   });
 
-  const rooms = new Rooms(KINDS, presence, Date.now, coins);
+  const rooms = new Rooms(KINDS, presence, Date.now, coins, lobby);
   const arcade = new WebSocketServer({ noServer: true, maxPayload: 2048 });
   const enters = new Limit(ENTERS);
   let frames: ReturnType<typeof setInterval> | null = null;

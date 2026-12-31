@@ -1,4 +1,5 @@
 import { isPhrase, isPrivacy, type Ask, type Channel, type Line, type LobbyError, type LobbyPerson, type PhraseId, type ToClient } from '../shared/lobby.ts';
+import type { Mate } from '../shared/arcade/protocol.ts';
 import type { SkinId } from '../shared/skins.ts';
 import { type Member, type Presence } from './presence.ts';
 
@@ -64,7 +65,7 @@ export class Lobby {
         case 'away': guest.away = raw.away === true; break;
         case 'privacy': if (!isPrivacy(raw.privacy)) throw new No('BAD_REQUEST'); guest.member.privacy = raw.privacy; break;
         case 'say': this.say(guest, raw.channel, raw.phrase); break;
-        case 'invite': this.invite(guest, raw.to); wire.send({ t: 'sent', to: raw.to as string }); break;
+        case 'invite': this.invite(guest.member, raw.to); wire.send({ t: 'sent', to: raw.to as string }); break;
         case 'join': this.join(guest, wire, raw.host); break;
         default: throw new No('BAD_REQUEST');
       }
@@ -106,17 +107,32 @@ export class Lobby {
 
   private invited(host: Member, me: Member): boolean { return (this.invites.get(`${host.id} ${me.id}`) ?? 0) > this.now(); }
 
-  private invite(guest: Guest, to: unknown): void {
-    const host = guest.member;
-    const other = [...this.guests.values()].find((g) => g.member.id === to && g !== guest && g.wires.size > 0);
+  private recently(host: Member, me: Member): boolean { return (this.invites.get(`${host.id} ${me.id}`) ?? 0) > this.now() + INVITE_LIFE - INVITE_EVERY; }
+
+  /** For the games that live here, whose pages only have the ticket: people of the group with the menu open, without those already in the match. */
+  matesOf(ticket: string): Mate[] | null {
+    const host = this.presence.byTicket(ticket);
+    if (!host) return null;
+    return [...this.guests.values()].map((g) => ({ g, m: g.member }))
+      .filter(({ g, m }) => m !== host && m.group === host.group && g.wires.size > 0 && !(m.place && m.place.session === host.room?.session))
+      .map(({ m }) => ({ id: m.id, nick: m.nick, skin: m.skin, game: this.presence.gameOf(m), invited: this.recently(host, m) }))
+      .sort((a, b) => a.nick.localeCompare(b.nick));
+  }
+  /** Returns why it could not be sent, or null. */
+  inviteFrom(ticket: string, to: unknown): LobbyError | null {
+    const host = this.presence.byTicket(ticket);
+    if (!host) return 'NOT_HERE';
+    try { this.invite(host, to); return null; } catch (e) { if (e instanceof No) return e.code; throw e; }
+  }
+
+  private invite(host: Member, to: unknown): void {
+    const other = [...this.guests.values()].find((g) => g.member.id === to && g.member !== host && g.wires.size > 0);
     // Strangers only meet in the room; people of a group, anywhere.
-    if (!other || !((other.inside && guest.inside) || other.member.group === host.group)) throw new No('NOT_HERE');
+    if (!other || !((other.inside && this.guests.get(host.token)?.inside) || other.member.group === host.group)) throw new No('NOT_HERE');
     if (!host.room?.code) throw new No('NO_MATCH');
     if (!this.presence.hasSeat(other.member, host.room)) throw new No('MATCH_FULL');
-    const key = `${host.id} ${other.member.id}`;
-    const now = this.now();
-    if ((this.invites.get(key) ?? 0) > now + INVITE_LIFE - INVITE_EVERY) throw new No('SLOW_DOWN');
-    this.invites.set(key, now + INVITE_LIFE);
+    if (this.recently(host, other.member)) throw new No('SLOW_DOWN');
+    this.invites.set(`${host.id} ${other.member.id}`, this.now() + INVITE_LIFE);
     this.tell(other, { t: 'invited', from: host.id, nick: host.nick, game: host.room.game });
   }
 
