@@ -105,7 +105,7 @@ test('every game can be played to the end by the computer', () => {
   for (const id of ['costa', 'desierto', 'nieve']) {
     const race = new KartRace(['a', 'b', 'c', 'd', 'e', 'f'], 0, id, 3, dice(4));
     finish(race, 60 * 200);
-    assert.ok(race.results()!.every((r) => r.note !== 'No terminó'), id);
+    assert.ok(race.results()!.every((r) => /^\d:/.test(r.note)), id);
     const best = race.racers.reduce((m, r) => Math.min(m, r.done!), Infinity);
     assert.ok(best > 40_000 && best < 120_000, `${id}: ${best}`);
   }

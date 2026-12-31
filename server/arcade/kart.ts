@@ -171,7 +171,7 @@ export class KartRace implements Match {
   }
   results() {
     if (!this.over) return null;
-    return this.order().map((seat, i) => { const { done } = this.racers[seat]!; return { seat, place: i + 1, note: done === null ? 'No terminó' : clock(done) }; });
+    return this.order().map((seat, i) => { const { done, bot } = this.racers[seat]!; return { seat, place: i + 1, note: done !== null ? clock(done) : bot ? 'Seguía en la pista' : 'No terminó' }; });
   }
 }
 
