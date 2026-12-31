@@ -1,0 +1,17 @@
+/* The 3D board of bloquesGMO goes under the flat one, which stays on top to listen but is not seen. */
+.bloques .mine { position: relative; isolation: isolate; }
+.bloques:not([data-board='flat']) .mine { padding: clamp(14px, 3vw, 26px) clamp(12px, 3vw, 26px); }
+/* The frame takes room, and the three pieces have to be seen without moving the page. */
+@media (min-width: 861px) { .bloques:not([data-board='flat']) .grid { width: min(100%, 560px, max(300px, calc(100dvh - 400px))); } }
+.bloques .solid { position: absolute; inset: 0; z-index: -1; border-radius: 16px; overflow: hidden; opacity: 0; pointer-events: none; }
+.bloques .solid canvas { display: block; }
+.bloques[data-board='solid'] .solid { opacity: 1; transition: opacity .25s; }
+.bloques[data-board='flat'] .solid { display: none; }
+.bloques[data-board='solid'] .grid { background: none; box-shadow: none; overflow: visible; }
+.bloques[data-board='solid'] .grid i { background: none !important; box-shadow: none; animation: none; }
+.bloques[data-board='solid'] .grid:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+.bloques[data-board='solid'] .hand button { background: none; }
+.bloques[data-board='solid'] .hand .piece, .bloques[data-board='solid'] .dragged { opacity: 0; }
+.bloques[data-board='solid'] .count { border-radius: 6px; }
+.bloques .solid > .fps { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 8px; background: #000b; color: #b9f6ca; font: 11px/1.4 ui-monospace, monospace; text-align: center; }
+.board-kind { justify-self: center; }
