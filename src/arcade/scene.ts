@@ -11,19 +11,20 @@ export interface Setting {
   /** Light of the sky on everything. */ ambient: number;
   /** A field that is always in view uses one shadow map, this wide and deep. Without it, two that follow the camera: a sharp one near and one for the distance. */ field?: [number, number];
   /** What the ground and the walls are made of. */ surfaces: readonly Surface[];
+  /** At least this many pixels per point of the screen, where there is small text to read and few things to draw. */ sharp?: number;
 }
 /** The 3D needs WebGL 2, and some old devices do not have it. */
 export class NoGraphics extends Error {}
 
 /** What both 3D games share: the sky, the light, the final image, the loop and cleaning up. */
-export function createStage(host: HTMLElement, { weather, grade, volume, near, far, ambient, field, surfaces }: Setting) {
+export function createStage(host: HTMLElement, { weather, grade, volume, near, far, ambient, field, surfaces, sharp = 0 }: Setting) {
   let renderer: THREE.WebGLRenderer;
   // The scene is drawn apart, with its own smoothing of edges.
   try { renderer = new THREE.WebGLRenderer({ antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }); } catch { throw new NoGraphics(); }
   const gl = renderer.getContext();
   const debug = gl.getExtension('WEBGL_debug_renderer_info');
   const quality = qualityFor(String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
-  renderer.setPixelRatio(Math.min(devicePixelRatio, quality.ratio));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, Math.max(sharp, quality.ratio)));
   renderer.shadowMap.enabled = quality.shadow > 0;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = grade.exposure;
@@ -59,12 +60,15 @@ export function createStage(host: HTMLElement, { weather, grade, volume, near, f
   const post = pipeline(renderer, quality, grade, sky.sun, sky.light, bake, volume(quality));
 
   const governor = new Governor(quality.tier);
+  /** The canvas was emptied, or the last frame was drawn. */
+  let [stale, drawn] = [true, false];
   const size = () => {
     const { clientWidth: w, clientHeight: h } = host;
     if (!w || !h) return;
     renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
     const real = renderer.getDrawingBufferSize(new THREE.Vector2());
     post.size(real.x, real.y, governor.scale);
+    stale = true;
   };
   const watch = new ResizeObserver(size);
   watch.observe(host);
@@ -93,14 +97,16 @@ export function createStage(host: HTMLElement, { weather, grade, volume, near, f
     /** Seconds since it opened, for the shaders. */ time: sparks.uTime,
     /** The system took the graphics card away: everything has to be made again. */
     lost(again: () => void) { onLost = again; },
-    /** `dt` in seconds, never more than a tenth: a hidden tab stops and then continues. */
-    loop(draw: (dt: number, now: number) => void, ready?: () => void) {
+    /** `dt` in seconds, never more than a tenth: a hidden tab stops and then continues. When `draw` returns false nothing has moved, and the image stays as it is, which saves battery. */
+    loop(draw: (dt: number, now: number) => boolean | void, ready?: () => void) {
       const frame = (now: number) => {
         const begin = performance.now();
         const dt = Math.min(0.1, (now - last) / 1000);
-        if (last && governor.frame(now - last)) size();
+        if (last && drawn && governor.frame(now - last)) size();
         last = now;
-        draw(dt, now);
+        drawn = draw(dt, now) !== false || stale;
+        if (!drawn) { [frames, since, busy] = [0, now, 0]; return; }
+        stale = false;
         sparks.flush((sparks.uTime.value + dt));
         post.time.value = sparks.uTime.value;
         renderer.info.reset();

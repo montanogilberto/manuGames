@@ -1,0 +1,27 @@
+/* roboGMO: life, pulse, companions, the colossus and the radar. The rest comes from arcade.css. */
+.robots { cursor: crosshair; }
+.robots .race b { font-size: 30px; } .robots .race [data-hurry] { color: var(--star); font-weight: 800; }
+.robots .vital { left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: grid; gap: 6px; width: min(340px, 44vw); padding: 10px 14px; border-radius: var(--r); background: #14171ccc; font-size: 14px; font-weight: 700; pointer-events: none; }
+.robots .vital > div { display: grid; grid-template-columns: 52px 1fr 38px; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+.robots .meter { height: 12px; border-radius: 6px; background: #ffffff26; overflow: hidden; } .robots .meter i { display: block; height: 100%; border-radius: 6px; background: #46d67f; transition: width .12s linear; }
+.robots .meter[data-low] i { background: #ff6b57; } .robots .meter.pulse i { background: #54c6ff; } .robots .meter.pulse[data-full] i { background: #bdf0ff; box-shadow: 0 0 10px #54c6ff; }
+.robots .team { top: 12px; right: max(12px, env(safe-area-inset-right)); display: grid; gap: 5px; margin: 0; padding: 8px 12px; width: min(44vw, 240px); list-style: none; border-radius: var(--r); background: #14171ccc; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.robots .team li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; } .robots .team li[data-me] { color: var(--star); } .robots .team li[data-down] { opacity: .55; }
+.robots .team li > i { width: 10px; height: 10px; border-radius: 50%; } .robots .team span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .robots .team .meter { grid-column: 2 / 4; height: 5px; }
+.robots .boss { top: 14px; left: 50%; transform: translateX(-50%); display: grid; gap: 4px; justify-items: center; width: min(420px, 40vw); font-weight: 800; color: #fff; text-shadow: 0 2px 6px #000c; pointer-events: none; }
+.robots .boss .meter { width: 100%; height: 14px; background: #14171cb0; box-shadow: 0 0 0 2px #0006; } .robots .boss .meter i { background: #ff5a3c; }
+.arena.robots > .radar { position: absolute; inset: auto; left: max(12px, env(safe-area-inset-left)); bottom: calc(18px + env(safe-area-inset-bottom)); width: 124px; height: 124px; border-radius: var(--r); background: #14171cb0; pointer-events: none; }
+.robots .note { top: 22%; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 20px; background: #14171ccc; font-weight: 700; text-align: center; pointer-events: none; }
+.robots .hurt { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, #0000 55%, #ff2a1a80 100%); }
+.robots .pad.empty { opacity: .5; }
+.robots .pads.right { display: grid; grid-template-columns: auto auto; justify-items: end; gap: 12px; } .robots .pads.right .main { grid-row: 1 / 3; grid-column: 2; align-self: end; }
+.robots .pads.right .pad:not(.main) { width: 72px; height: 72px; font-size: 14px; }
+@media (max-width: 700px), (pointer: coarse) {
+  .robots .vital { bottom: auto; top: 118px; left: max(12px, env(safe-area-inset-left)); transform: none; width: 168px; font-size: 12px; padding: 6px 10px; } .robots .vital > div { grid-template-columns: 38px 1fr 26px; gap: 6px; }
+  .robots .team { font-size: 12px; padding: 6px 10px; width: 44vw; max-width: 200px; } .robots .boss { top: 252px; width: 70vw; font-size: 14px; } .arena.robots > .radar { width: 84px; height: 84px; bottom: auto; left: auto; top: 158px; right: max(12px, env(safe-area-inset-right)); }
+}
+/* A phone on its side: life goes up to the middle, and the radar under the wave. */
+@media (max-height: 480px) {
+  .robots .vital { top: 10px; left: 46%; transform: translateX(-50%); } .robots .boss { top: 74px; left: 46%; width: 30vw; } .robots .shoutout { font-size: 56px; top: 36%; }
+  .arena.robots > .radar { width: 70px; height: 70px; top: 132px; right: auto; left: max(12px, env(safe-area-inset-left)); }
+}

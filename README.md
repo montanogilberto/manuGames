@@ -26,7 +26,7 @@ Los juegos se abren como página completa porque sus servidores no permiten most
 
 ## Juegos dentro de manuGames
 
-kartGMO, golGMO, basketGMO, avionesGMO, pajarosGMO, biciGMO, motoGMO, patinetaGMO, bloquesGMO y mesaGMO (lotería, memorama y damas) viven aquí mismo, en la página `/jugar/`. Se publican junto con el menú y no necesitan otro servidor. El 3D (three.js) solo se descarga al abrir un juego que lo usa.
+kartGMO, golGMO, basketGMO, avionesGMO, pajarosGMO, biciGMO, motoGMO, patinetaGMO, roboGMO, bloquesGMO y mesaGMO (lotería, memorama y damas) viven aquí mismo, en la página `/jugar/`. Se publican junto con el menú y no necesitan otro servidor. El 3D (three.js) solo se descarga al abrir un juego que lo usa.
 
 | Parte | Dónde |
 | --- | --- |
@@ -45,8 +45,6 @@ kartGMO, golGMO, basketGMO, avionesGMO, pajarosGMO, biciGMO, motoGMO, patinetaGM
 Para agregar otro: sus opciones en `SETTINGS` ([`protocol.ts`](shared/arcade/protocol.ts)), un `Kind` en [`kinds.ts`](server/arcade/kinds.ts), su pantalla en `SCREENS` ([`ArcadeApp.tsx`](src/arcade/ArcadeApp.tsx)), su campaña en `LOOPS` ([`progress.ts`](shared/arcade/progress.ts)), y su entrada en `shared/catalog.ts` y `src/games.ts` con `...here('id')`.
 
 ### Progreso
-
-roboGMO está registrado, pero todavía no sale en el menú: tiene `soon: true` en `src/games.ts`. Al terminarlo, quita esa línea y ajusta su campaña en `LOOPS`.
 
 Todos tienen niveles, metas del día, campaña, liga, eventos de la semana y estilos. Las reglas y el porqué están en [`docs/LOOPS.md`](docs/LOOPS.md).
 

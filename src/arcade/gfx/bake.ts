@@ -78,6 +78,18 @@ const SURFACES = {
   concrete: { bump: 1., code: `
     float s = fbm(uv, 5, 6); vec3 pore = cells(uv, 40); h = s * .5 + smoothstep(.05, .16, pore.x) * .3;
     color = vec3(.40, .40, .39) * (.72 + s * .56) * mix(.7, 1., smoothstep(.03, .12, pore.x)); rough = .9 - s * .12;` },
+  // Boards cut along the trunk: the grain runs with u. Light enough to be tinted with the color of the material.
+  wood: { bump: 1.1, code: `
+    float bend = fbm(uv, 2, 3); float lines = uv.y * 9. + (bend - .5) * 5.; float ring = lines - floor(lines); ring = ring * ring * smoothstep(1., .86, ring);
+    float fiber = noise(uv * vec2(6., 150.), ivec2(6, 150)) * .6 + noise(uv * vec2(14., 256.) + 5., ivec2(14, 256)) * .4;
+    float pore = smoothstep(.66, .84, noise(uv * vec2(18., 200.) + 11., ivec2(18, 200))) * (.35 + .65 * ring);
+    h = .55 + fiber * .22 - ring * .12 - pore * .4; float tone = fbm(uv + .43, 3, 3);
+    color = mix(vec3(.62, .44, .27), vec3(.33, .19, .095), ring * .75 + fiber * .22) * (.8 + tone * .42) * (1. - pore * .5); rough = .56 + pore * .3 - ring * .08 + fiber * .08;` },
+  // Brushed along u, with a few longer scratches. Neutral: the color of the material says which metal it is, with `metalness` 1.
+  metal: { bump: .34, code: `
+    float brush = noise(uv * vec2(3., 256.), ivec2(3, 256)) * .5 + noise(uv * vec2(7., 190.) + 3., ivec2(7, 190)) * .3 + noise(uv * vec2(20., 256.) + 8., ivec2(20, 256)) * .2;
+    float scratch = smoothstep(.80, .95, noise(uv * vec2(5., 128.) + 21., ivec2(5, 128))); float worn = fbm(uv + .17, 4, 4);
+    h = .5 + brush * .4 - scratch * .35; color = vec3(.80, .81, .83) * (.84 + brush * .2 + worn * .08) * (1. - scratch * .16); rough = .2 + brush * .2 + worn * .14 + scratch * .1;` },
 } as const;
 export type Surface = keyof typeof SURFACES;
 export interface Maps { /** Color, in sRGB. */ map: THREE.Texture; /** Direction of the surface, and its height in alpha. */ normal: THREE.Texture; /** Occlusion, roughness and metal, in the order three.js reads them. */ orm: THREE.Texture }

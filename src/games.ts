@@ -254,7 +254,6 @@ const ALL: Game[] = [
   },
   {
     id: 'robogmo',
-    soon: true,
     name: 'roboGMO',
     tagline: 'Robots contra oleadas, o todos contra todos',
     about: 'Controla un robot, esquiva y dispara. Defiende la arena con tus amigos contra las oleadas y su coloso, o a ver quién queda en pie.',
