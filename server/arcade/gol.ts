@@ -1,4 +1,5 @@
-import { BALL_R, FIELD, PLAYER_R, SEND_EVERY, STEP, type GolView } from '../../shared/arcade/gol.ts';
+import { aim, bar, fly, net, post, rollOn, spinning, strike } from '../../shared/arcade/ball.ts';
+import { BALL_R, FIELD, PLAYER_R, SEND_EVERY, STEP, TALL, type GolView } from '../../shared/arcade/gol.ts';
 import type { Kind, Match } from './rooms.ts';
 
 const STEP_MS = STEP * 1000;
@@ -24,7 +25,7 @@ export class Football implements Match {
   /** Speed of the computer's players, 1 being that of people. */
   private readonly pace: number;
   readonly players: Player[];
-  readonly ball = { x: 0, z: 0, y: BALL_R, vx: 0, vz: 0, vy: 0 };
+  readonly ball = { x: 0, z: 0, y: BALL_R, vx: 0, vz: 0, vy: 0, wx: 0, wy: 0, wz: 0 };
   private own = -1;
   /** The one who has just taken the ball cannot lose it at once. */
   private safe = 0;
@@ -58,7 +59,7 @@ export class Football implements Match {
       p.x = -s * (n === 0 ? (kickoff === p.team ? 2 : 5) : 9.5);
       p.z = n === 0 ? 0 : n === 1 ? -5 : 5;
     }
-    Object.assign(this.ball, { x: 0, z: 0, y: BALL_R, vx: 0, vz: 0, vy: 0 });
+    Object.assign(this.ball, { x: 0, z: 0, y: BALL_R, vx: 0, vz: 0, vy: 0, wx: 0, wy: 0, wz: 0 });
     this.own = -1; this.safe = 0;
   }
 
@@ -72,10 +73,13 @@ export class Football implements Match {
   }
   cover(seat: number, on: boolean): void { const p = this.players[seat]!; p.bot = on; p.mx = p.mz = 0; }
 
-  private kick(p: Player, tx: number, tz: number, speed: number, up: number): void {
+  /** `curl` is the side spin. */
+  private kick(p: Player, tx: number, tz: number, speed: number, up: number, curl = 0): void {
     const { ball } = this;
     const far = Math.hypot(tx - ball.x, tz - ball.z) || 1;
     ball.vx = ((tx - ball.x) / far) * speed; ball.vz = ((tz - ball.z) / far) * speed; ball.vy = up;
+    rollOn(ball, BALL_R); ball.wy = curl;
+    if (curl) aim(ball, BALL_R, Math.min(16, Math.max(3, FIELD.x - ball.x * side(p.team))), STEP);
     p.a = Math.atan2(tx - p.x, tz - p.z);
     p.cool = 0.35; p.shoot = 0; p.pass = 0;
     this.own = -1;
@@ -88,7 +92,7 @@ export class Football implements Match {
     const corner = (keeper.z > 0 ? -1 : 1) * FIELD.goal * 0.72;
     const aim = turn(p.a, Math.atan2(goal - p.x, corner - p.z));
     const a = Math.abs(aim) < 0.95 ? p.a + aim * 0.85 + (this.random() - 0.5) * 0.12 : p.a;
-    this.kick(p, this.ball.x + Math.sin(a) * 10, this.ball.z + Math.cos(a) * 10, 25, 2.5 + this.random() * 2);
+    this.kick(p, this.ball.x + Math.sin(a) * 10, this.ball.z + Math.cos(a) * 10, 25, 2.5 + this.random() * 2, ((p.vx * Math.cos(a) - p.vz * Math.sin(a)) / SPEED) * 55);
   }
   private mateFor(p: Player): Player | null {
     let best: Player | null = null;
@@ -214,7 +218,7 @@ export class Football implements Match {
       const p = players[best];
       if (p?.keeper && speed > 19 && this.random() < 0.55) {
         // Too strong to hold: it bounces.
-        ball.vx = side(p.team) * speed * 0.35; ball.vz += (this.random() - 0.5) * 14; ball.vy = 4;
+        ball.vx = side(p.team) * speed * 0.35; ball.vz += (this.random() - 0.5) * 14; ball.vy = 4; rollOn(ball, BALL_R);
         p.cool = 0.4; this.toucher = best; this.kicks++;
       } else if (p) this.take(best);
     }
@@ -225,26 +229,25 @@ export class Football implements Match {
       else {
         const k = 1 - Math.exp(-16 * STEP);
         ball.x += (owner.x + Math.sin(owner.a) * 1.1 - ball.x) * k; ball.z += (owner.z + Math.cos(owner.a) * 1.1 - ball.z) * k;
-        ball.vx = owner.vx; ball.vz = owner.vz; ball.y = BALL_R; ball.vy = 0;
+        ball.vx = owner.vx; ball.vz = owner.vz; ball.y = BALL_R; ball.vy = 0; rollOn(ball, BALL_R);
         ball.x = clamp(ball.x, -FIELD.x + BALL_R, FIELD.x - BALL_R); ball.z = clamp(ball.z, -FIELD.z + BALL_R, FIELD.z - BALL_R);
         return;
       }
     }
-    ball.x += ball.vx * STEP; ball.z += ball.vz * STEP;
-    ball.vy -= 18 * STEP; ball.y += ball.vy * STEP;
-    if (ball.y < BALL_R) { ball.y = BALL_R; ball.vy = ball.vy < -2 ? -ball.vy * 0.5 : 0; }
-    const slow = Math.exp(-(ball.y > BALL_R + 0.05 ? 0.2 : 0.95) * STEP);
-    ball.vx *= slow; ball.vz *= slow;
-    const wide = Math.abs(ball.z) > FIELD.goal - BALL_R;
+    fly(ball, BALL_R, STEP);
+    const s = ball.x > 0 ? 1 : -1;
+    for (const z of [-FIELD.goal, FIELD.goal]) if (ball.y < TALL) post(ball, BALL_R, s * FIELD.x, z, 0.1);
+    if (Math.abs(ball.z) < FIELD.goal) bar(ball, BALL_R, s * FIELD.x, TALL, 0.1);
     const beyond = Math.abs(ball.x) - FIELD.x;
+    const wide = Math.abs(ball.z) > FIELD.goal || ball.y > TALL;
     if (beyond > BALL_R && this.phase === 'play') return this.goal(ball.x > 0 ? 0 : 1);
-    if (beyond > 0) {
-      // Inside the net.
-      const lim = FIELD.goal - BALL_R;
-      if (Math.abs(ball.z) > lim) { ball.z = clamp(ball.z, -lim, lim); ball.vz *= -0.3; }
-      if (beyond > FIELD.deep - BALL_R) { ball.x = Math.sign(ball.x) * (FIELD.x + FIELD.deep - BALL_R); ball.vx *= -0.15; }
-    } else if (wide && beyond > -BALL_R) { ball.x = Math.sign(ball.x) * (FIELD.x - BALL_R); ball.vx *= -0.75; }
-    if (Math.abs(ball.z) > FIELD.z - BALL_R) { ball.z = Math.sign(ball.z) * (FIELD.z - BALL_R); ball.vz *= -0.75; }
+    if (this.phase === 'goal' && beyond > 0) {
+      // Inside, the net stretches and stops it.
+      net(ball, -s, 0, beyond + BALL_R - FIELD.deep + 0.25, STEP);
+      net(ball, 0, ball.z > 0 ? -1 : 1, Math.abs(ball.z) + BALL_R - FIELD.goal, STEP);
+      if (ball.y > TALL - BALL_R) { ball.y = TALL - BALL_R; ball.vy = Math.min(0, ball.vy); }
+    } else if (wide && beyond > -BALL_R) { ball.x = s * (FIELD.x - BALL_R); strike(ball, BALL_R, -s, 0, 0, 0.75); }
+    if (Math.abs(ball.z) > FIELD.z - BALL_R) { const t = Math.sign(ball.z); ball.z = t * (FIELD.z - BALL_R); strike(ball, BALL_R, 0, 0, -t, 0.75); }
   }
   private goal(team: Team): void {
     this.score[team]++;
@@ -256,9 +259,10 @@ export class Football implements Match {
 
   view(seat: number): GolView {
     const { ball } = this;
+    const spun = this.own < 0 && (ball.y > BALL_R + 0.02 || Math.abs(ball.wy) > 1) && spinning(ball) > 0.5;
     return {
       me: seat, nicks: this.nicks, team: this.players.map((p) => p.team), p: this.players.map((p) => [round(p.x), round(p.z), round(p.a), round(Math.hypot(p.vx, p.vz))]),
-      ball: [round(ball.x), round(ball.z), round(ball.y)], own: this.own, score: this.score, leftMs: Math.max(0, Math.ceil(this.left / 1000) * 1000), phase: this.phase, golden: this.golden, scorer: this.scorer, kicks: this.kicks,
+      ball: [round(ball.x), round(ball.z), round(ball.y)], ...(spun && { spin: [Math.round(ball.wx), Math.round(ball.wy), Math.round(ball.wz)] as [number, number, number] }), own: this.own, score: this.score, leftMs: Math.max(0, Math.ceil(this.left / 1000) * 1000), phase: this.phase, golden: this.golden, scorer: this.scorer, kicks: this.kicks,
     };
   }
   results() {

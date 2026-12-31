@@ -214,7 +214,7 @@ export default function Basket() {
         const near = Math.hypot(b.ball[0] - q[0], b.ball[1] - q[1]);
         const team = b.team[i]!;
         const defends = b.own >= 0 && b.team[b.own] !== team;
-        man.move({ speed: v, h, move: q[5], has, guard: b.phase === 'play' && defends ? THREE.MathUtils.smoothstep(6 - near, 0, 3) * (1 - Math.min(1, v / 5) * 0.6) : 0, cheer: !has && (winner === team || (b.phase === 'play' && now < party[team]! - 900 && b.own < 0)), sad: winner >= 0 && winner !== team, now, dt });
+        man.move({ speed: v, h, move: q[5], has, guard: b.phase === 'play' && defends ? THREE.MathUtils.smoothstep(6 - near, 0, 3) * (1 - Math.min(1, v / 5) * 0.6) : 0, cheer: !has && (winner === team || (b.phase === 'play' && now < party[team]! - 900 && b.own < 0)), sad: winner >= 0 && winner !== team, now, dt, ballX: b.ball[0], ballZ: b.ball[1] });
         // Dust of the shoes on stopping, and on landing.
         const landed = p[4] > 0.05 && q[4] <= 0.05;
         if (h < 0.05 && ((v > 5 && Math.random() < dt * 5) || (landed && Math.random() < 0.5))) sparks.puff({ kind: 'smoke', at: [man.g.position.x, 0.12, man.g.position.z], go: [0, 0.5, 0], spread: landed ? 0.9 : 0.4, life: 0.55, size: 0.26, grow: 2.6, color: '#e8cfa4', alpha: 0.22, drag: 1.5 }, landed ? 4 : 1);

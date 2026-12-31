@@ -265,7 +265,7 @@ export function ballMesh(): THREE.Mesh {
 export const ballShade = () => contact(0.8, 0.8, 0.5);
 
 export interface Acting {
-  speed: number; /** Height of the feet. */ h: number; move: Move; /** Has the ball. */ has: boolean; /** Ready to defend, from 0 to 1. */ guard: number; cheer: boolean; sad: boolean; now: number; dt: number;
+  speed: number; /** Height of the feet. */ h: number; move: Move; /** Has the ball. */ has: boolean; /** Ready to defend, from 0 to 1. */ guard: number; cheer: boolean; sad: boolean; now: number; dt: number; /** The ball, for the eyes of whoever does not have it. */ ballX: number; ballZ: number;
 }
 /** Where the ball is in the hands, for someone at 0,0 who looks at +Z. */
 export interface Held { x: number; y: number; z: number; /** It has just touched the ground. */ bounced: boolean }
@@ -282,15 +282,23 @@ export function player(shirt: number, skin: number, seed: number, paint: Paint |
   /** How much each pose is over the body, from 0 to 1. */
   const on = { dribble: 0, aim: 0, up: 0, block: 0 };
   let [beat, rising, shot, throwing] = [seed * 0.37, 0, 1, 1];
+  let [oldX, oldZ, vx, vz] = [0, 0, 0, 0];
   const put = (bone: string, x: number, y: number, z: number, k: number) => { const r = by[bone]!.rotation; r.x += (x - r.x) * k; r.y += (y - r.y) * k; r.z += (z - r.z) * k; };
   const soft = THREE.MathUtils.smoothstep;
   return {
     g: man.g, hold,
     /** The ball has just left the hands: a shot, or a pass. */
     release(kind: 'shot' | 'pass') { if (kind === 'shot') shot = 0; else throwing = 0; },
-    move({ speed, h, move, has, guard, cheer, sad, now, dt }: Acting) {
+    move({ speed, h, move, has, guard, cheer, sad, now, dt, ballX, ballZ }: Acting) {
       const flying = h > 0.05;
-      man.move({ speed: flying ? 0 : speed, cheer: cheer && !flying, sad, guard: flying ? 0 : guard, now, dt });
+      // How it really moves over the court, softened. A jump to another place is not a step.
+      const here = man.g.position;
+      const [dx, dz] = [here.x - oldX, here.z - oldZ];
+      const real = dt > 0 && Math.hypot(dx, dz) < 1.5 ? 1 / dt : 0;
+      const soon = Math.min(1, dt * 14);
+      vx += (dx * real - vx) * soon; vz += (dz * real - vz) * soon; oldX = here.x; oldZ = here.z;
+      const turn = man.g.rotation.y;
+      man.move({ speed: flying ? 0 : speed, cheer: cheer && !flying, sad, guard: flying ? 0 : guard, now, dt, vx, vz, lookX: has ? here.x + Math.sin(turn) * 20 : ballX, lookZ: has ? here.z + Math.cos(turn) * 20 : ballZ, flying });
       const near = (from: number, want: boolean, rate: number) => from + ((want ? 1 : 0) - from) * Math.min(1, dt * rate);
       on.dribble = near(on.dribble, has && move === 0 && !flying, 14); on.aim = near(on.aim, move === 1, 16); on.up = near(on.up, move === 2, 18); on.block = near(on.block, move === 3 && shot >= 1, 16);
       rising = move === 1 ? rising + dt : 0;
