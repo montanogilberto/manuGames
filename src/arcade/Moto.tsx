@@ -1,2 +1,3 @@
-/** Placeholder until the game is ready. */
-export default function Moto() { return <main className="center"><p>Muy pronto</p></main>; }
+import { RideScreen } from './Ride.tsx';
+
+export default function Moto() { return <RideScreen machine="moto" />; }

@@ -81,9 +81,10 @@ export function ride(r: Ride, [steer, gas, brake, fast]: RideInput, track: Track
   r.x += r.vx * STEP;
   r.z += r.vz * STEP;
   settle(r, track);
+  // Sliding along a wall, it is led back to the direction of the road, but only while it points out: whoever steers away leaves at once.
   if (free && !r.air && ahead > 0 && Math.abs(r.lat) >= track.half + SHOULDER - 1.05) {
     const off = turnTo(r.a, track.a[r.at]!);
-    if (Math.abs(off) < 2) r.a += Math.max(-2 * STEP, Math.min(2 * STEP, off));
+    if (Math.abs(off) < 2 && off * r.lat > 0) r.a += Math.max(-2 * STEP, Math.min(2 * STEP, off));
   }
 
   let ground = rampAt(track, r) * spec.ramp;
@@ -96,6 +97,10 @@ export function ride(r: Ride, [steer, gas, brake, fast]: RideInput, track: Track
     r.vy -= spec.gravity * STEP;
     r.y += r.vy * STEP;
     if (brake && free) r.flip += ((2 * Math.PI) / spec.flip) * STEP;
+    else if (r.flip > 0) { // Letting go close to upright, the body finishes the turn by itself.
+      const off = Math.round(r.flip / (2 * Math.PI)) * 2 * Math.PI - r.flip;
+      if (Math.abs(off) < 1.6) r.flip += Math.max(-2.2 * STEP, Math.min(2.2 * STEP, off));
+    }
     if (r.y <= ground) {
       const turns = Math.round(r.flip / (2 * Math.PI));
       if (Math.abs(r.flip - turns * 2 * Math.PI) > 1) { r.fall = 1.2; r.falls++; r.vx *= 0.45; r.vz *= 0.45; } else { r.flips += turns; r.energy = Math.min(1, r.energy + 0.06 + turns * 0.38); }

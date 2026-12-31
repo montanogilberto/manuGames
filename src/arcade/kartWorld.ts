@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { landOf, randomOf, scatter, SEA, type Land, type Place } from '../../shared/arcade/land.ts';
-import { SHOULDER, spot, turnTo, type Track } from '../../shared/arcade/kart.ts';
+import { SHOULDER, spot, trackOf, turnTo, type Biome, type Track } from '../../shared/arcade/kart.ts';
 import { READY, type Surface } from './gfx/bake.ts';
 import type { Rgb } from './gfx/atmosphere.ts';
 import { drift } from './gfx/particles.ts';
@@ -18,7 +18,7 @@ const bank = (color: Rgb, dense: number, low: number, wind: string): Volume['cod
   }`;
 
 interface Look extends Omit<Setting, 'volume' | 'near' | 'far' | 'surfaces'> { mist: Volume; ground: Surface; tint: Rgb; second: Surface; secondTint: Rgb; rock: Rgb; /** From where on the ground is steep enough to be rock. */ steep: number; dust: string; road: Rgb }
-export const LOOKS: Record<string, Look> = {
+export const LOOKS: Record<Biome, Look> = {
   // Afternoon by the sea.
   costa: {
     weather: { height: 27, turn: -62, haze: 0.9, power: 0.2, clouds: 0.42, fog: 0.0017, thin: 0.02, ground: 0x59704a },
@@ -41,11 +41,11 @@ export const LOOKS: Record<string, Look> = {
     ground: 'snow', tint: [1, 1, 1], second: 'snow', secondTint: [0.86, 0.92, 1], rock: [0.42, 0.5, 0.64], steep: 0.83, dust: '#eef5ff', road: [0.95, 1.02, 1.12],
   },
 };
-export const settingOf = (id: string): Setting => { const l = LOOKS[id]!; return { weather: l.weather, grade: l.grade, ambient: l.ambient, volume: () => l.mist, surfaces: ['asphalt', 'rock', 'concrete', l.ground, l.second, ...(id === 'costa' ? ['water' as const] : [])], near: 0.4, far: 1400 }; };
+export const settingOf = (id: string): Setting => { const { land, water } = trackOf(id); const l = LOOKS[land]; return { weather: l.weather, grade: l.grade, ambient: l.ambient, volume: () => l.mist, surfaces: ['asphalt', 'rock', 'concrete', l.ground, l.second, ...(water ? ['water' as const] : [])], near: 0.4, far: 1400 }; };
 
 const glsl = (c: Rgb) => `vec3(${c.map((v) => v.toFixed(3)).join(', ')})`;
 /** The ground: two surfaces and rock, mixed by height, slope and noise. Rock is painted from three sides, so that cliffs do not stretch it. */
-function landMaterial(stage: Stage, look: Look, id: string): THREE.MeshStandardMaterial {
+function landMaterial(stage: Stage, look: Look, { land: id, water }: Track): THREE.MeshStandardMaterial {
   const { bake, time } = stage;
   const [a, b, r] = [bake.surface(look.ground), bake.surface(look.second), bake.surface('rock')];
   const m = new THREE.MeshStandardMaterial({ roughness: 1 });
@@ -73,7 +73,7 @@ function landMaterial(stage: Stage, look: Look, id: string): THREE.MeshStandardM
           color = mix(color, cr, slope); bent = normalize(mix(bent, nr, slope)); landRough = mix(landRough, .85, slope);
         }
         color *= .78 + broad * .46;
-        ${id === 'costa' ? /* glsl */`
+        ${water ? /* glsl */`
         // Wet sand is darker and shines; under the water, the light dances and the red is lost.
         float wet = smoothstep(${(SEA + 0.75).toFixed(2)}, ${(SEA + 0.1).toFixed(2)}, vAt.y + .18 * sin(uTime * .7 + vAt.z * .05)); color *= 1. - wet * .42; landRough = mix(landRough, .22, wet * step(${SEA.toFixed(2)}, vAt.y));
         float under = ${SEA.toFixed(2)} - vAt.y;
@@ -86,7 +86,7 @@ function landMaterial(stage: Stage, look: Look, id: string): THREE.MeshStandardM
   return m;
 }
 /** One grid, with small squares near the track and larger ones toward the horizon. */
-function landMesh(stage: Stage, land: Land, look: Look, id: string): THREE.Mesh {
+function landMesh(stage: Stage, land: Land, look: Look, track: Track): THREE.Mesh {
   const n = stage.quality.land;
   const [cx, cz] = land.center;
   const reach = (i: number) => { const t = (i / n) * 2 - 1; return Math.sign(t) * (Math.abs(t) * 210 + Math.abs(t) ** 5 * 640); };
@@ -101,13 +101,13 @@ function landMesh(stage: Stage, land: Land, look: Look, id: string): THREE.Mesh 
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(at2, 3));
   g.setIndex(index); g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, landMaterial(stage, look, id));
+  const mesh = new THREE.Mesh(g, landMaterial(stage, look, track));
   mesh.receiveShadow = true;
   return mesh;
 }
 
 /** The sea: Gerstner waves, which gather at the crests as real ones do, over a bottom that is seen through less and less. */
-function sea(stage: Stage, land: Land): THREE.Mesh {
+function sea(stage: Stage, land: Land, look: Look): THREE.Mesh {
   const [w, h] = [stage.quality.tier === 'low' ? 60 : 110, stage.quality.tier === 'low' ? 90 : 170];
   const [p, deep, index]: [number[], number[], number[]] = [[], [], []];
   for (let j = 0; j <= h; j++) for (let i = 0; i <= w; i++) {
@@ -118,7 +118,7 @@ function sea(stage: Stage, land: Land): THREE.Mesh {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('deep', new THREE.Float32BufferAttribute(deep, 1)); g.setIndex(index);
-  const m = seaMaterial(stage, LOOKS.costa!.weather.power);
+  const m = seaMaterial(stage, look.weather.power);
   const mesh = new THREE.Mesh(g, m);
   mesh.renderOrder = 1; mesh.frustumCulled = false;
   return mesh;
@@ -159,7 +159,7 @@ function road(stage: Stage, track: Track, look: Look): THREE.Mesh {
   const lap = n * 2;
   // The dashes have to match where the lap closes.
   const dash = lap / Math.round(lap / 8);
-  const snow = track.id === 'nieve';
+  const snow = track.land === 'nieve';
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { ...stage.bake.noise, aMap: { value: a.map }, aNormal: { value: a.normal }, aOrm: { value: a.orm }, bMap: { value: b.map } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying vec2 vRoad;').replace('#include <project_vertex>', '#include <project_vertex>\nvAt = transformed; vRoad = uv;');
@@ -172,7 +172,7 @@ function road(stage: Stage, track: Track, look: Look): THREE.Mesh {
         float paint = smoothstep(px, -px, abs(abs(lat) - ${(half - 0.42).toFixed(2)}) - .11); float cycle = fract(run / ${dash.toFixed(5)});
         paint = max(paint, smoothstep(px, -px, abs(lat) - .11) * step(cycle, .45)); paint *= smoothstep(.28, .5, worn + na.a * .3);
         color = mix(color, ${snow ? 'vec3(.92, .62, .08)' : 'vec3(.78, .77, .72)'}, paint * .92); landRough = mix(landRough, .55, paint);
-        float cover = smoothstep(${(half * 0.5).toFixed(1)}, ${(half + 0.8).toFixed(1)}, abs(lat) + (cloudy2(p / 32.) - .5) * ${snow ? '9.' : track.id === 'desierto' ? '8.' : '3.'}) * ${track.id === 'costa' ? '.3' : '.85'};
+        float cover = smoothstep(${(half * 0.5).toFixed(1)}, ${(half + 0.8).toFixed(1)}, abs(lat) + (cloudy2(p / 32.) - .5) * ${snow ? '9.' : track.land === 'desierto' ? '8.' : '3.'}) * ${track.land === 'costa' ? '.3' : '.85'};
         color = mix(color, texture2D(bMap, p * .22).rgb * ${glsl(look.tint)}, cover); landRough = mix(landRough, .9, cover);
         ${snow ? '// Ice.\n float ice = smoothstep(.56, .66, broad + (worn - .5) * .3) * (1. - cover); color = mix(color, vec3(.20, .27, .34), ice * .6); landRough = mix(landRough, .1, ice);' : ''}
         diffuseColor.rgb *= color; vec2 bend = (na.xy * 2. - 1.) * (1. - cover * .6) * smoothstep(60., 8., length(vViewPosition)); landNormal = normalize(vec3(bend.x, 1., bend.y));`)
@@ -193,7 +193,7 @@ const mapped = (stage: Stage, name: Surface, color: THREE.ColorRepresentation, s
 
 /** Red and white, rounded, at both sides of the road; and the barrier exactly where the karts stop. */
 function edges(stage: Stage, track: Track): THREE.Object3D[] {
-  const { half, id } = track;
+  const { half, land: id } = track;
   const out: THREE.Object3D[] = [];
   const wall = half + SHOULDER + 0.05;
   const curb = new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide });
@@ -203,7 +203,7 @@ function edges(stage: Stage, track: Track): THREE.Object3D[] {
   };
   // Blocks with a joint every few meters, and a colored band.
   const block = mapped(stage, 'concrete', id === 'desierto' ? 0xd9b48c : 0xffffff, 0.4, { side: THREE.DoubleSide });
-  const band = { costa: 'vec3(.02, .24, .42)', desierto: 'vec3(.55, .13, .05)', nieve: 'vec3(.03, .17, .55)' }[id]!;
+  const band = { costa: 'vec3(.02, .24, .42)', desierto: 'vec3(.55, .13, .05)', nieve: 'vec3(.03, .17, .55)' }[id];
   block.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRoad; varying float vHigh;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = uv; vHigh = position.y;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRoad; varying float vHigh;').replace('#include <color_fragment>', `
@@ -328,7 +328,7 @@ function plant(stage: Stage, places: Place[], near: THREE.BufferGeometry, far: T
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: THREE.ColorRepresentation, ry = 0) => dye(at(new THREE.BoxGeometry(w, h, d), x, y, z, 0, ry), color);
 const round = (r0: number, r1: number, h: number, sides: number, x: number, y: number, z: number, color: THREE.ColorRepresentation) => dye(at(new THREE.CylinderGeometry(r0, r1, h, sides), x, y, z), color);
 /** The buildings of each place. `lights` are the pieces that shine. */
-const BUILDINGS: Record<string, () => { solid: THREE.BufferGeometry; lights?: THREE.BufferGeometry; count: number; from: number; seed: number }[]> = {
+const BUILDINGS: Record<Biome, () => { solid: THREE.BufferGeometry; lights?: THREE.BufferGeometry; count: number; from: number; seed: number }[]> = {
   costa: () => {
     // A lighthouse, and huts with palm roofs.
     const tower = [round(3.4, 3.8, 0.8, 24, 0, 0.2, 0, '#8d8a83'), ...[0, 1, 2, 3, 4].map((i) => round(2.05 - i * 0.2, 2.25 - i * 0.2, 3, 24, 0, 2.1 + i * 3, 0, i % 2 ? '#c23327' : '#f1efe8')), round(1.9, 1.5, 0.4, 24, 0, 15.8, 0, '#3a3f46'), round(1.85, 1.85, 0.08, 24, 0, 16.8, 0, '#3a3f46'), round(0.15, 1.5, 1.4, 24, 0, 18.7, 0, '#b52a20'), box(1, 2, 0.4, 0, 1.4, 2.15, '#3c5a68')];
@@ -368,7 +368,7 @@ function texture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => vo
   map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
   return map;
 }
-function gantry(track: Track): THREE.Group {
+function gantry(track: Track, title: string): THREE.Group {
   const { half } = track;
   const start = new THREE.Group();
   start.position.set(track.x[0]!, 0, track.z[0]!); start.rotation.y = track.a[0]!;
@@ -385,7 +385,7 @@ function gantry(track: Track): THREE.Group {
   pieces.push(box(reach * 2 + 1, 1.9, 0.5, 0, 7.6, 0, '#0b5c39'), box(reach * 2 + 1.2, 0.14, 0.7, 0, 8.6, 0, '#e9ecef'), box(reach * 2 + 1.2, 0.14, 0.7, 0, 6.6, 0, '#e9ecef'));
   const frame = new THREE.Mesh(join(pieces), plain(0.4, 0.35));
   frame.castShadow = true;
-  const name = texture(1024, 80, (c) => { c.fillStyle = '#0d7347'; c.fillRect(0, 0, 1024, 80); c.fillStyle = '#fff'; c.font = '800 66px "Avenir Next", "Segoe UI", sans-serif'; c.textAlign = 'center'; c.fillText('kartGMO', 512, 63); for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) { if ((i + j) % 2) continue; c.fillRect(i * 20, j * 20, 20, 20); c.fillRect(904 + i * 20, j * 20, 20, 20); } });
+  const name = texture(1024, 80, (c) => { c.fillStyle = '#0d7347'; c.fillRect(0, 0, 1024, 80); c.fillStyle = '#fff'; c.font = '800 66px "Avenir Next", "Segoe UI", sans-serif'; c.textAlign = 'center'; c.fillText(title, 512, 63); for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) { if ((i + j) % 2) continue; c.fillRect(i * 20, j * 20, 20, 20); c.fillRect(904 + i * 20, j * 20, 20, 20); } });
   start.add(flag, frame);
   for (const s of [-1, 1]) { const sign = new THREE.Mesh(new THREE.PlaneGeometry(reach * 2, 1.6), picture(name, 0.5, 0.35)); sign.position.set(0, 7.6, s * 0.26); sign.rotation.y = s > 0 ? 0 : Math.PI; start.add(sign); }
   return start;
@@ -425,21 +425,21 @@ function pads(track: Track, time: THREE.IUniform<number>): THREE.Object3D[] {
   });
 }
 
-/** Everything that stands still around the karts. */
-export function world(stage: Stage, track: Track): THREE.Group {
-  const { id } = track;
-  const look = LOOKS[id]!;
+/** Everything that stands still around the racers. `title` goes over the start. */
+export function world(stage: Stage, track: Track, title = 'kartGMO'): THREE.Group {
+  const { land: id } = track;
+  const look = LOOKS[id];
   const land = landOf(track);
   const { quality, time, sky } = stage;
   const g = new THREE.Group();
-  g.add(landMesh(stage, land, look, id), road(stage, track, look), ...edges(stage, track), gantry(track), ...arrows(track), ...pads(track, time));
-  if (id === 'costa') g.add(sea(stage, land));
+  g.add(landMesh(stage, land, look, track), road(stage, track, look), ...edges(stage, track), gantry(track, title), ...arrows(track), ...pads(track, time));
+  if (track.water) g.add(sea(stage, land, look));
 
   // Buildings first: the plants leave them room.
   const solid = plain(0.82);
   const light = shining(4);
   const taken: { x: number; z: number; r: number }[] = [];
-  for (const { solid: model, lights, count, from, seed } of BUILDINGS[id]!()) {
+  for (const { solid: model, lights, count, from, seed } of BUILDINGS[id]()) {
     model.computeBoundingSphere();
     const r = model.boundingSphere!.radius;
     let placed = 0;
