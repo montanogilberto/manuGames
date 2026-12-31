@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } fr
 import { colorOf, fits, fitsAnywhere, levelOf, PIECES, pointsFor, put, SIDE, type BloquesAct, type BloquesView, type Grid } from '../../shared/arcade/bloques.ts';
 import { net, useNet } from './net.ts';
 import { sound } from './sound.ts';
+import { useBoard } from './bloquesBoard.ts';
+import './bloques.css';
 
 const BEST = 'manugames.bloques.best';
 const best = { get: () => { try { return Number(localStorage.getItem(BEST)) || 0; } catch { return 0; } }, set: (n: number) => { try { localStorage.setItem(BEST, String(n)); } catch { /* not saved */ } } };
@@ -19,7 +21,10 @@ function PieceView({ piece, size }: { piece: number; size: string }) {
 export default function Bloques() {
   const v = useNet((s) => s.view) as BloquesView;
   const board = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<Drag | null>(null);
+  const [drag, show] = useState<Drag | null>(null);
+  /** Where the finger is now. The 3D board follows it without React, which only hears of a change of squares. */
+  const held = useRef<Drag | null>(null);
+  const setDrag = (d: Drag | null) => { const old = held.current; held.current = d; if (solid.mode !== 'solid' || !d || !old || d.at?.x !== old.at?.x || d.at?.y !== old.at?.y) show(d); };
   /** A drag also ends in a click, which must not choose the piece. */
   const dragged = useRef(false);
   /** Piece chosen with the keyboard or a touch, and the cell where it goes. */
@@ -30,13 +35,15 @@ export default function Bloques() {
   const [flash, setFlash] = useState<{ cells: number[]; text: string; n: number } | null>(null);
   const [record] = useState(best.get);
   const { mine } = v;
+  /** The same board in 3D, drawn under this one, which then only listens. */
+  const solid = useBoard(board, mine !== null, v.me);
   const now = mine && ahead && ahead.moves > mine.moves ? ahead : mine;
   const own = v.all[v.me];
   const open = v.inMs === 0 && !v.over && now !== null;
 
   const falls = mine?.falls ?? 0;
   const seen = useRef(falls);
-  useEffect(() => { if (falls > seen.current) { seen.current = falls; setAhead(null); setFlash({ cells: [], text: 'Sin espacio: tablero nuevo', n: Date.now() }); sound.bad(); } }, [falls]);
+  useEffect(() => { if (falls > seen.current) { seen.current = falls; setAhead(null); solid.now?.fell(); setFlash({ cells: [], text: 'Sin espacio: tablero nuevo', n: Date.now() }); sound.bad(); } }, [falls]);
   // If the server refused a move, or it was lost, its board is the good one.
   useEffect(() => { if (!ahead) return; const t = setTimeout(() => setAhead(null), 1500); return () => clearTimeout(t); }, [ahead]);
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 1000); return () => clearTimeout(t); }, [flash]);
@@ -50,6 +57,7 @@ export default function Bloques() {
     const message: BloquesAct = { slot, x, y };
     if (!net.act(message)) return false;
     const { grid, lines, cleared } = put(now.grid, piece, x, y);
+    solid.now?.placed(slot, piece, x, y, cleared, lines);
     setAhead({ grid, hand: now.hand.map((h, i) => (i === slot ? null : h)), moves: now.moves + 1 });
     if (lines) { setFlash({ cells: cleared, text: `+${pointsFor(piece, lines, levelOf(own?.lines ?? 0))}${lines > 1 ? ` · ¡${lines} a la vez!` : ''}`, n: Date.now() }); sound.tune([523, 659, 784, 1047].slice(0, lines + 1), 0.08); } else sound.tone(260, 200, 0.07);
     return true;
@@ -70,8 +78,8 @@ export default function Bloques() {
     dragged.current = false;
     setDrag({ ...base, at: null });
   };
-  const pull = (e: PointerEvent) => { if (drag) { if (Math.hypot(e.clientX - drag.px, e.clientY - drag.py) > 3) dragged.current = true; const d = { ...drag, px: e.clientX, py: e.clientY }; setDrag({ ...d, at: place(d) }); } };
-  const release = () => { if (drag?.at && dragged.current) { drop(drag.slot, drag.at.x, drag.at.y); setChosen(null); } setDrag(null); };
+  const pull = (e: PointerEvent) => { const drag = held.current; if (drag) { if (Math.hypot(e.clientX - drag.px, e.clientY - drag.py) > 3) dragged.current = true; const d = { ...drag, px: e.clientX, py: e.clientY }; setDrag({ ...d, at: place(d) }); solid.now?.hold(d.slot, { x: d.px, y: d.py - d.lift }); } };
+  const release = () => { const drag = held.current; if (drag?.at && dragged.current) { drop(drag.slot, drag.at.x, drag.at.y); setChosen(null); } if (drag) solid.now?.hold(drag.slot, null); setDrag(null); };
 
   const keys = (e: React.KeyboardEvent) => {
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -82,17 +90,23 @@ export default function Bloques() {
   const ghostPiece = drag ? drag.piece : picked;
   const ghostAt = drag ? drag.at : picked !== null && picked !== undefined && now && fits(now.grid, picked, cursor.x, cursor.y) ? cursor : null;
   const ghost = new Set(ghostAt && ghostPiece !== null && ghostPiece !== undefined ? PIECES[ghostPiece]!.map(([x, y]) => (ghostAt.y + y) * SIDE + ghostAt.x + x) : []);
+  const aim = picked !== null && picked !== undefined && !drag ? PIECES[picked]!.flatMap(([x, y]) => (cursor.x + x < SIDE && cursor.y + y < SIDE ? [(cursor.y + y) * SIDE + cursor.x + x] : [])) : [];
+  const marks = ghost.size ? [...ghost] : aim;
+  useEffect(() => { solid.now?.hint(marks.length ? marks : null, ghostPiece === null || ghostPiece === undefined ? 1 : colorOf(ghostPiece), ghost.size > 0); }, [marks.join(), ghostPiece, ghost.size, solid.mode]);
+  useEffect(() => { solid.now?.choose(chosen); }, [chosen, solid.mode]);
+  useEffect(() => { if (now) solid.sync({ grid: now.grid, hand: now.hand, stuck: now.hand.map((p) => p !== null && !fitsAnywhere(now.grid, p)) }); }, [now]);
   const ranking = v.all.map((p, i) => ({ ...p, i })).sort((a, b) => b.score - a.score);
   const time = `${Math.floor(v.leftMs / 60_000)}:${String((v.leftMs / 1000) % 60).padStart(2, '0')}`;
 
   return (
-    <main className="bloques">
+    <main className="bloques" data-board={solid.mode}>
       <div className="counters">
         <div><span>Tiempo</span><b data-hurry={v.leftMs <= 15_000 || undefined}>{time}</b></div>
         {own && <><div><span>Puntos</span><b>{score.toLocaleString('es-MX')}</b></div><div><span>Nivel</span><b>{levelOf(own.lines)}</b></div><div><span>Récord</span><b>{Math.max(record, score).toLocaleString('es-MX')}</b></div></>}
       </div>
       {now ? (
         <div className="mine">
+          <div className="solid" ref={solid.host} aria-hidden="true" />
           <div className="grid" ref={board} tabIndex={0} role="application" aria-label="Tablero. Elige una pieza, muévete con las flechas y colócala con Enter." onKeyDown={keys}>
             {now.grid.map((c, i) => <i key={i} data-c={c || undefined} data-ghost={ghost.has(i) ? colorOf(ghostPiece!) : undefined} data-flash={flash?.cells.includes(i) || undefined}
               onClick={() => { const at = { x: i % SIDE, y: Math.floor(i / SIDE) }; setCursor(at); if (chosen !== null && drop(chosen, at.x, at.y)) setChosen(null); }} />)}
@@ -102,9 +116,10 @@ export default function Bloques() {
           <div className="hand">
             {now.hand.map((p, slot) => (
               <button type="button" key={slot} disabled={p === null || !open} aria-pressed={chosen === slot} aria-label={p === null ? 'Vacío' : `Pieza ${slot + 1}`} data-stuck={(p !== null && !fitsAnywhere(now.grid, p)) || undefined} data-held={drag?.slot === slot || undefined}
-                onPointerDown={(e) => p !== null && grab(e, slot, p)} onPointerMove={pull} onPointerUp={release} onPointerCancel={() => setDrag(null)} onClick={() => { if (!dragged.current) setChosen(chosen === slot ? null : slot); dragged.current = false; }}>{p !== null && <PieceView piece={p} size="clamp(14px, 4.200vw, 22px)" />}</button>
+                onPointerDown={(e) => p !== null && grab(e, slot, p)} onPointerMove={pull} onPointerUp={release} onPointerCancel={() => { if (held.current) solid.now?.hold(held.current.slot, null); setDrag(null); }} onClick={() => { if (!dragged.current) setChosen(chosen === slot ? null : slot); dragged.current = false; }}>{p !== null && <PieceView piece={p} size="clamp(14px, 4.200vw, 22px)" />}</button>
             ))}
           </div>
+          <button className="plain small board-kind" type="button" aria-pressed={solid.want} aria-busy={solid.mode === 'loading'} onClick={() => solid.prefer(!solid.want)}>{solid.mode === 'loading' && <span className="spinner" />}{solid.want ? 'Usar tablero plano' : 'Usar tablero 3D'}</button>
         </div>
       ) : <p className="note flat">Estás mirando esta partida. Juegas en la siguiente.</p>}
       {v.all.length > 1 && <ol className="rivals">{ranking.map((p) => (

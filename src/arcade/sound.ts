@@ -10,6 +10,8 @@ addEventListener('keydown', wake);
 
 export const sound = {
   quiet: () => quiet,
+  /** For `gfx/space.ts`: null until the first touch, or without sound. */
+  audio: () => (quiet ? null : audio),
   toggle(): boolean {
     quiet = !quiet;
     try { localStorage.setItem(KEY, quiet ? '1' : ''); } catch { /* not saved */ }
