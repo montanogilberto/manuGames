@@ -22,6 +22,12 @@ const STATUS: Record<Status, string> = { checking: 'Conectando…', up: 'Listo p
 /** The microphone is open. */
 const talkingStatus: VoiceStatus[] = ['joining', 'on'];
 
+/** The rest are on the page of games. */
+const SHORTCUTS = 6;
+
+/** A tag that every game has tells nothing apart. */
+const FILTERS = (Object.keys(TAGS) as Tag[]).filter((t) => GAMES.some((g) => g.tags.includes(t)) && !GAMES.every((g) => g.tags.includes(t)));
+
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 interface Match { game: Game; whole: boolean; modes: Mode[]; worlds: NonNullable<Game['gallery']>['items'] }
@@ -201,27 +207,27 @@ export function App() {
   const popular = [...GAMES].sort((a, b) => (live(b.id).players ?? 0) - (live(a.id).players ?? 0));
   const recentGames = recent.flatMap((id) => GAMES.find((g) => g.id === id) ?? []);
 
-  const home = () => {
-    const games = popular.filter((g) => !tag || g.tags.includes(tag));
-    return (
-      <>
-        {section('Amigos', <FriendsRow friends={friends} join={joinButton} />)}
-        <Stage games={[...recentGames, ...popular.filter((g) => !recentGames.includes(g))]} played={recentGames.length} activity={activity}
-          actions={(g) => <>{play(g, recentGames.includes(g) ? 'Seguir jugando' : 'Jugar')}{create(g)}{star(g)}</>} />
-        {section('Chat', <MenuChat friends={friends} />)}
-        {section('Descubre más', (
-          <>
-            <div className="chips" role="group" aria-label="Filtrar juegos">
-              <button type="button" aria-pressed={!tag} onClick={() => setTag(null)}>Todos</button>
-              {(Object.keys(TAGS) as Tag[]).map((t) => <button type="button" key={t} aria-pressed={tag === t} onClick={() => setTag(t)}>{TAGS[t]}</button>)}
-            </div>
-            <div className="shelf">{games.flatMap((g) => g.modes.filter((m) => m.path).map((m) => modeTile(g, m, g.name)))}</div>
-          </>
-        ), 'Entra directo a una parte del juego.')}
-        {games.map((g) => g.gallery && section(g.gallery.title, <div className="shelf squares">{g.gallery.items.map((w) => worldTile(g, w))}</div>, g.gallery.note))}
-      </>
-    );
-  };
+  /** In the order of the list, not by people playing: the cards must not move under the finger. */
+  const catalog = () => (
+    <>
+      <div className="chips" role="group" aria-label="Filtrar juegos">
+        <button type="button" aria-pressed={!tag} onClick={() => setTag(null)}>Todos</button>
+        {FILTERS.map((t) => <button type="button" key={t} aria-pressed={tag === t} onClick={() => setTag(t)}>{TAGS[t]}</button>)}
+      </div>
+      <div className="games">{GAMES.filter((g) => !tag || g.tags.includes(tag)).map(gameCard)}</div>
+    </>
+  );
+
+  const home = () => (
+    <>
+      <Stage games={[...recentGames, ...popular.filter((g) => !recentGames.includes(g))]} played={recentGames.length} activity={activity}
+        actions={(g) => <>{play(g, recentGames.includes(g) ? 'Seguir jugando' : 'Jugar')}{create(g)}{star(g)}</>} />
+      {section('Amigos', <FriendsRow friends={friends} join={joinButton} />)}
+      {section('Chat', <MenuChat friends={friends} />)}
+      {section('Descubre más', <div className="shelf">{popular.flatMap((g) => g.modes.filter((m) => m.path).map((m) => modeTile(g, m, g.name)))}</div>, 'Entra directo a una parte del juego.')}
+      {popular.map((g) => g.gallery && section(g.gallery.title, <div className="shelf squares">{g.gallery.items.map((w) => worldTile(g, w))}</div>, g.gallery.note))}
+    </>
+  );
 
   const results = () => {
     const found = search(popular, query);
@@ -245,14 +251,14 @@ export function App() {
       <>
         <h1>Favoritos</h1>
         {games.length ? <div className="games">{games.map(gameCard)}</div>
-          : <div className="empty"><p>Toca la estrella de un juego para guardarlo aquí.</p><a className="plain" href="#/">Ver los juegos</a></div>}
+          : <div className="empty"><p>Toca la estrella de un juego para guardarlo aquí.</p><a className="plain" href="#/juegos">Ver los juegos</a></div>}
       </>
     );
   };
 
   const gamePage = (game: Game) => (
     <>
-      <a className="back" href="#/"><Icon name="back" />Todos los juegos</a>
+      <a className="back" href="#/juegos"><Icon name="back" />Todos los juegos</a>
       <div className="detail">
         <img src={game.cover} alt="" />
         <div>
@@ -292,26 +298,28 @@ export function App() {
   const onFriends = route === 'amigos' || invited !== '';
   // It was called 'sala' before: old links still open it.
   const onCommunity = route === 'comunidad' || route === 'sala';
-  const page = query.trim() ? results() : selected ? gamePage(selected) : route === 'favoritos' ? favoritesPage() : route === 'perfil' || route.startsWith('cuenta/') ? profilePage() : onCommunity ? <LobbyPage friends={friends} join={(id) => void join(id)} /> : route === 'chat' ? <><h1>Chat</h1><MenuChat friends={friends} /></> : onFriends ? <FriendsPage friends={friends} invited={invited} last={recent[0]} join={joinButton} /> : home();
+  const page = query.trim() ? results() : selected ? gamePage(selected) : route === 'juegos' ? <><h1>Todos los juegos</h1><section>{catalog()}</section></> : route === 'favoritos' ? favoritesPage() : route === 'perfil' || route.startsWith('cuenta/') ? profilePage() : onCommunity ? <LobbyPage friends={friends} join={(id) => void join(id)} /> : route === 'chat' ? <><h1>Chat</h1><MenuChat friends={friends} /></> : onFriends ? <FriendsPage friends={friends} invited={invited} last={recent[0]} join={joinButton} /> : home();
+  const shortcuts = [...new Set([...recentGames, ...GAMES.filter((g) => favorites.includes(g.id)), ...GAMES])].slice(0, SHORTCUTS);
   const at = (here: boolean) => (here ? 'page' : undefined);
 
   return (
     <>
       <header className="top">
         <a className="brand" href="#/" onClick={() => setQuery('')}><img src="/icon.svg" alt="" /><span>manuGames</span></a>
-        <label className="search"><Icon name="search" /><input id="search" type="search" placeholder="Buscar juegos o mundos" aria-label="Buscar" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+        <label className="search"><Icon name="search" /><input id="search" type="search" placeholder="Buscar juegos" aria-label="Buscar" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
         {total !== null && <span className="status up total" title="Personas jugando en todos los juegos">{total} jugando</span>}
         {coinsStatus !== 'off' && <a className="wallet" href="#/perfil" title="Tus GMUs" onClick={() => setQuery('')}><CoinCount /></a>}
         <a className="me" href="#/perfil" aria-label="Perfil" aria-current={at(route === 'perfil')} onClick={() => setQuery('')}><Avatar nick={friends.nick} skin={friends.skin} /><span>Perfil</span></a>
       </header>
       <nav aria-label="Principal" onClick={() => setQuery('')}>
         <a href="#/" aria-current={at(route === '')}><Icon name="home" /><span>Inicio</span></a>
+        <a href="#/juegos" aria-current={at(route === 'juegos')}><Icon name="games" /><span>Juegos</span></a>
         <a href="#/favoritos" aria-current={at(route === 'favoritos')}><Icon name="star" /><span>Favoritos</span></a>
         <a href="#/chat" aria-current={at(route === 'chat')}><Icon name="chat" /><span>Chat</span></a>
         <a href="#/comunidad" aria-current={at(onCommunity)}><Icon name="room" /><span>Comunidad</span></a>
         <a href="#/amigos" aria-current={at(onFriends)}><Icon name="friends" /><span>Amigos</span></a>
         <hr />
-        {GAMES.map((g) => <a key={g.id} className="shortcut" href={`#/juego/${g.id}`} aria-current={at(selected === g)}><img src={g.cover} alt="" /><span>{g.name}</span></a>)}
+        {shortcuts.map((g) => <a key={g.id} className="shortcut" href={`#/juego/${g.id}`} aria-current={at(selected === g)}><img src={g.cover} alt="" /><span>{g.name}</span></a>)}
       </nav>
       <main>{page}</main>
       <VoiceBar />
