@@ -95,24 +95,32 @@ export function fill(renderer: THREE.WebGLRenderer, material: THREE.ShaderMateri
   renderer.setRenderTarget(before);
 }
 
+/** Starts compiling without waiting, so that several are done at the same time. The target only says that it is not the screen. */
+export function early(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, ...objects: THREE.Object3D[]): void {
+  const before = renderer.getRenderTarget();
+  renderer.setRenderTarget(target);
+  for (const o of objects) renderer.compile(o, FLAT);
+  renderer.setRenderTarget(before);
+}
+
 const flat = (uniforms: Record<string, THREE.IUniform>, code: string) => new THREE.ShaderMaterial({ vertexShader: SCREEN_VERTEX, depthTest: false, depthWrite: false, uniforms, fragmentShader: `precision highp int; varying vec2 vUv; ${code}` });
 export function baker(renderer: THREE.WebGLRenderer, size: number) {
   const done = new Map<Surface, Maps>();
   const targets: THREE.WebGLRenderTarget[] = [];
   const cloudy = new THREE.WebGLRenderTarget(512, 512, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
   const lumps = new THREE.ShaderMaterial({ vertexShader: SCREEN_VERTEX, depthTest: false, depthWrite: false, fragmentShader: `precision highp int; varying vec2 vUv; ${NOISE} void main() { gl_FragColor = vec4(fbm(vUv, 8, 5), fbm(vUv + .37, 9, 5), 0., 1.); }` });
-  fill(renderer, lumps, cloudy);
-  lumps.dispose();
-  targets.push(cloudy);
   // The same two for every surface, so they are compiled once.
   const facing = flat({ uRaw: { value: null }, uBump: { value: 1 } }, `uniform sampler2D uRaw; uniform float uBump; float at(float x, float y) { return texture2D(uRaw, vUv + vec2(x, y) / 512.).r; }
     void main() { gl_FragColor = vec4(normalize(vec3(vec2(at(-1., 0.) - at(1., 0.), at(0., -1.) - at(0., 1.)) * uBump, 1.)) * .5 + .5, clamp(at(0., 0.), 0., 1.)); }`);
   const shaded = flat({ uRaw: { value: null } }, `uniform sampler2D uRaw; void main() { vec2 c = texture2D(uRaw, vUv).rg; float a = 0.; for (int i = 0; i < 8; i++) { float t = float(i) * .7854; a += texture2D(uRaw, vUv + vec2(cos(t), sin(t)) * .008).r; }
     gl_FragColor = vec4(clamp(1. - (a / 8. - c.r) * 1.4, .35, 1.), clamp(c.g, 0., 1.), 0., 1.); }`);
+  early(renderer, cloudy, ...[lumps, facing, shaded].map((m) => new THREE.Mesh(TRIANGLE, m)));
+  targets.push(cloudy);
   const rand = randomOf(9);
   const cube = new THREE.Data3DTexture(Uint8Array.from({ length: 32 ** 3 }, () => rand() * 256), 32, 32, 32);
   cube.format = THREE.RedFormat; cube.minFilter = cube.magFilter = THREE.LinearFilter; cube.wrapS = cube.wrapT = cube.wrapR = THREE.RepeatWrapping; cube.unpackAlignment = 1; cube.needsUpdate = true;
   return {
+    /** Draws the noise. Until then other shaders can start compiling. */ open() { fill(renderer, lumps, cloudy); lumps.dispose(); }, blank: cloudy,
     /** What `READY` needs. */ noise: { uCloudy: { value: cloudy.texture }, uNoise3: { value: cube } },
     surface(name: Surface): Maps {
       const old = done.get(name);

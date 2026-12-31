@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SKY, skyColor, sunlight, sunOf, type Air, type Rgb } from './atmosphere.ts';
-import { READY, type Baker } from './bake.ts';
+import { early, READY, type Baker } from './bake.ts';
 import type { Quality } from './quality.ts';
 
 export interface Weather extends Air {
@@ -95,6 +95,8 @@ export function makeSky(renderer: THREE.WebGLRenderer, bake: Baker, air: Weather
   const box = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), material);
   const scene = new THREE.Scene();
   scene.add(box);
+  early(renderer, bake.blank, scene);
+  bake.open();
   const draw = (size: number, disk: number) => {
     uniforms.uDisk.value = disk;
     const target = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
@@ -102,9 +104,9 @@ export function makeSky(renderer: THREE.WebGLRenderer, bake: Baker, air: Weather
     camera.update(renderer, scene);
     return target;
   };
+  const pmrem = new THREE.PMREMGenerator(renderer);
   // The light of the sun itself is apart: here it would only leave bright dots.
   const soft = draw(256, 0);
-  const pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromCubemap(soft.texture);
   pmrem.dispose();
   const cube = draw(quality.sky, 1);
