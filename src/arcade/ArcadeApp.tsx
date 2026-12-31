@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { SETTINGS, type ArcadeId, type RoomView } from '../../shared/arcade/protocol.ts';
 import { Prize } from '../CoinCount.tsx';
 import { Icon } from '../Icon.tsx';
 import { Avatar } from '../LobbyPage.tsx';
 import { QrCode } from '../QrCode.tsx';
+import { CHOICES, choiceOf, choose, type Choice } from './gfx/quality.ts';
 import { net, useNet } from './net.ts';
 import { sound } from './sound.ts';
 
@@ -73,7 +74,7 @@ function Invite({ room }: { room: RoomView }) {
   );
 }
 
-function Lobby({ room }: { room: RoomView }) {
+function Lobby({ room, warming }: { room: RoomView; warming: boolean }) {
   const doing = useNet((s) => s.doing);
   const error = useNet((s) => s.error);
   const host = room.players.find((p) => p.me)?.host ?? false;
@@ -95,6 +96,7 @@ function Lobby({ room }: { room: RoomView }) {
               </div>
             ))}
             {error && <p className="problem" role="alert">{error}</p>}
+            {warming && <p className="wait" role="status"><span className="spinner" />Preparando los gráficos. Si esperas, la partida abre más rápido.</p>}
             {room.missing && <p className="note flat">Falta alguien más. Invita a alguien o deja que juegue la computadora.</p>}
             {host
               ? <button className="play" type="button" disabled={doing !== null || room.missing !== null} aria-busy={doing === 'start'} onClick={() => net.start()}><Busy on={doing === 'start'} text="Empezando…"><Icon name="play" filled />Empezar</Busy></button>
@@ -143,22 +145,50 @@ function Results({ room }: { room: RoomView }) {
   );
 }
 
+/** The games that are drawn in 3D. */
+const SOLID: readonly ArcadeId[] = ['kartgmo', 'golgmo'];
+function Graphics({ value, on }: { value: Choice; on: (choice: Choice) => void }) {
+  return (
+    <label className="graphics"><span>Gráficos</span>
+      <select value={value} aria-label="Gráficos" onChange={(e) => { const c = e.target.value as Choice; choose(c); on(c); e.target.blur(); }}>{Object.entries(CHOICES).map(([id, text]) => <option key={id} value={id}>{text}</option>)}</select>
+    </label>
+  );
+}
+
 export function ArcadeApp({ game }: { game: ArcadeId }) {
   const room = useNet((s) => s.room);
   const link = useNet((s) => s.link);
   const error = useNet((s) => s.error);
   const lost = useNet((s) => s.lost);
   const ready = useNet((s) => s.view !== null);
+  const [graphics, setGraphics] = useState(choiceOf);
   useEffect(() => { document.title = `${NAMES[game]} · manuGames`; }, [game]);
+  // The 3D is got ready while people wait, once they stop changing the settings.
+  const place = room?.phase === 'lobby' && SOLID.includes(game) ? room.options.track ?? 'field' : null;
+  const [warming, setWarming] = useState(false);
+  const turn = useRef(0);
+  useEffect(() => {
+    if (!place) return;
+    let off = false;
+    setWarming(true);
+    const mine = ++turn.current;
+    const wait = setTimeout(() => {
+      void import('./warm.ts').then(({ warm }) => warm(game, { track: place }, () => off)).finally(() => { if (!off) setWarming(false); });
+    }, 900);
+    // If the match starts first, what is half done ends anyway, and then the match opens.
+    return () => { off = true; clearTimeout(wait); void import('./warm.ts').then(({ warmed }) => warmed()).finally(() => { if (turn.current === mine) setWarming(false); }); };
+  }, [game, place, graphics]);
   if (lost) return <><TopBar game={game} /><main className="center"><p className="problem" role="alert">{error}</p><button className="play" type="button" onClick={() => net.again()}>Crear una sala nueva</button></main></>;
   if (!room) return <><TopBar game={game} /><main className="center"><p className="wait" role="status"><span className="spinner" />Preparando tu sala…</p>{error && <p className="problem" role="alert">{error}</p>}</main></>;
+  // Until then the page says that it is loading.
+  const busy = warming && SOLID.includes(game);
   const Screen = SCREENS[game];
   const waiting = <main className="center"><p className="wait" role="status"><span className="spinner" />Cargando la partida…</p></main>;
   return (
     <>
-      <TopBar game={game}>{room.phase !== 'lobby' && <span className="roomcode">Sala {room.code}</span>}</TopBar>
+      <TopBar game={game}>{room.phase !== 'lobby' && <span className="roomcode">Sala {room.code}</span>}{SOLID.includes(game) && <Graphics value={graphics} on={setGraphics} />}</TopBar>
       {link === 'cut' && <p className="cut" role="status"><span className="spinner" />Se cortó la conexión. Reconectando…</p>}
-      {room.phase === 'lobby' ? <Lobby room={room} /> : <Suspense fallback={waiting}>{ready ? <Screen key={room.n} /> : waiting}</Suspense>}
+      {room.phase === 'lobby' ? <Lobby room={room} warming={warming} /> : <Suspense fallback={waiting}>{ready && !busy ? <Screen key={`${room.n}${graphics}`} /> : waiting}</Suspense>}
       {room.phase === 'over' && <Results room={room} />}
     </>
   );

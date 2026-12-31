@@ -69,7 +69,7 @@ export function landOf(track: Track): Land {
     }
     const drifts = (fbm(x / 34, z / 34, 4, 31) + 0.35) * 7 * smooth(0, 34, off);
     const ridge = 1 - Math.abs(fbm(x / 170, z / 170, 5, 33)) * 2;
-    return Math.max(0, drifts) + smooth(150, 380, far) * Math.max(0, ridge) ** 2 * 135;
+    return Math.max(0, drifts) + smooth(150, 380, far) * Math.max(0, ridge) ** 2 * 95;
   };
   return { height, road, center };
 }

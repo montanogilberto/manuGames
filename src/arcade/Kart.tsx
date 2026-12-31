@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import * as THREE from 'three';
+import type { Group } from 'three';
 import { drive, SEND_EVERY, STEP, trackOf, type Input, type Item, type Kart as KartState, type KartAct, type KartView } from '../../shared/arcade/kart.ts';
-import { boxModel, COLORS, kartModel, LOOKS, topModel, trapModel, world, type KartModel } from './kartScene.ts';
+import { boxModel, COLORS, kartModel, kartParts, skids, topModel, trapModel, type KartModel } from './kartScene.ts';
+import { LOOKS, settingOf, world } from './kartWorld.ts';
 import { net } from './net.ts';
-import { createStage, label, mix, mixAngle, Timeline, turnTo, watchKeys } from './scene.ts';
+import { CALM, createStage, label, mix, mixAngle, NoGraphics, Timeline, turnTo, watchKeys, type Stage } from './scene.ts';
 import { sound } from './sound.ts';
 import { Hold, TOUCH } from './touch.tsx';
+import { Veil, type Show } from './Veil.tsx';
 
 const ITEM: Record<Item, [string, string]> = { turbo: ['🔥', 'Turbo'], aguacate: ['🥑', 'Aguacate'], trompo: ['🌀', 'Trompo'] };
 interface Hud { place: number; of: number; lap: number; laps: number; time: string; item: Item | ''; big: string; note: string }
@@ -16,6 +18,9 @@ export default function Kart() {
   const dots = useRef<SVGGElement>(null);
   const pads = useRef({ left: false, right: false, brake: false, use: false });
   const [hud, setHud] = useState<Hud | null>(null);
+  const [show, setShow] = useState<Show>('loading');
+  /** Grows when everything has to be drawn again from zero. */
+  const [again, setAgain] = useState(0);
   const [first] = useState(() => net.get().view as KartView);
   const map = useMemo(() => {
     const t = trackOf(first.track);
@@ -27,22 +32,28 @@ export default function Kart() {
   useEffect(() => {
     const track = trackOf(first.track);
     const look = LOOKS[first.track]!;
-    const stage = createStage(host.current!, { sky: look.sky, far: 600, shadows: false });
-    const { scene, camera } = stage;
-    scene.fog = new THREE.Fog(look.sky, ...look.fog);
-    scene.add(world(track));
+    let stage: Stage;
+    try { stage = createStage(host.current!, settingOf(first.track)); } catch (e) { if (e instanceof NoGraphics) { setShow('none'); return; } throw e; }
+    stage.lost(() => { setShow('loading'); setAgain((v) => v + 1); });
+    const { scene, camera, sparks } = stage;
+    scene.add(world(stage, track));
+    const marksOnRoad = skids(stage.quality.tier === 'low' ? 160 : 500, stage.time);
+    scene.add(marksOnRoad.mesh);
+    const parts = kartParts();
+    // The parts that no kart may be using at the end.
+    stage.owned.push(parts.fire, parts.flame, parts.visor, parts.metal, parts.dark);
     const { me } = first;
     const models: KartModel[] = first.nicks.map((nick, i) => {
-      const m = kartModel(COLORS[i % COLORS.length]!);
+      const m = kartModel(COLORS[i % COLORS.length]!, parts);
       if (i !== me) { const l = label(nick); l.position.y = 3; m.g.add(l); }
       scene.add(m.g);
       return m;
     });
     const boxes = track.boxes.map((b) => { const m = boxModel(); m.position.set(b.x, 0, b.z); scene.add(m); return m; });
     /** Things that appear and disappear, by their number. */
-    const things = (make: () => THREE.Group) => {
-      const all = new Map<number, THREE.Group>();
-      return (now: [number, number, number][], each: (g: THREE.Group, x: number, z: number) => void) => {
+    const things = (make: () => Group) => {
+      const all = new Map<number, Group>();
+      return (now: [number, number, number][], each: (g: Group, x: number, z: number) => void) => {
         for (const [id, g] of all) if (!now.some((n) => n[0] === id)) { scene.remove(g); all.delete(id); }
         for (const [id, x, z] of now) { let g = all.get(id); if (!g) { g = make(); g.position.set(x, 0, z); scene.add(g); all.set(id, g); } each(g, x, z); }
       };
@@ -118,11 +129,43 @@ export default function Kart() {
       return [Math.round(steer * 100) / 100, gas ? 1 : 0, brake ? 1 : 0, keys.any('KeyE', 'ShiftLeft', 'ShiftRight', 'Enter') || p.use ? 1 : 0];
     };
 
+    /** What each kart was doing in the last frame, to notice changes. */
+    const was = models.map(() => ({ marks: 0, puffs: 0 }));
+    let boxesWere = first.boxes;
+    let shake = 0;
+    /** Smoke, dust, sparks and marks of one kart. Only for the eyes: the server knows nothing of this. */
+    const effects = (i: number, x: number, z: number, angle: number, speed: number, marks: number, lat: number, charge: number, dt: number) => {
+      const old = was[i]!;
+      const [fx, fz] = [Math.sin(angle), Math.cos(angle)];
+      const offRoad = Math.abs(lat) > track.half;
+      const slide = (marks & 6) !== 0 && speed > 6;
+      if (marks & 2 && !(old.marks & 2)) {
+        sparks.puff({ kind: 'spark', at: [x, 0.8, z], go: [0, 6, 0], spread: 9, life: 0.7, size: 0.14, color: '#ffb347', power: 9, weight: 16, drag: 0.5 }, 26);
+        sparks.puff({ kind: 'smoke', at: [x, 0.7, z], go: [0, 2.4, 0], spread: 3.4, life: 1.1, size: 1, grow: 3, color: '#6b6660', alpha: 0.6, drag: 1.5 }, 12);
+        if (i === view && !CALM) shake = 1;
+      }
+      if (marks & 1 && !(old.marks & 1)) sparks.puff({ kind: 'spark', at: [x - fx * 1.8, 0.7, z - fz * 1.8], go: [-fx * 7, 1.5, -fz * 7], spread: 3, life: 0.5, size: 0.1, color: '#ff9a2e', power: 10, weight: 6 }, 16);
+      old.marks = marks;
+      // The same amount whatever the speed of the screen; far karts make less.
+      old.puffs += dt * (Math.hypot(x - camera.position.x, z - camera.position.z) < 45 ? 34 : 7);
+      const times = Math.floor(old.puffs);
+      old.puffs -= times;
+      for (const s of [-1, 1]) {
+        const [wx, wz] = [x - fx * 0.95 - fz * s * 0.9, z - fz * 0.95 + fx * s * 0.9];
+        const tire = `${i}${s}`;
+        if (slide && !offRoad) marksOnRoad.draw(tire, wx, wz, marks & 2 ? 0.7 : 0.5); else marksOnRoad.lift(tire);
+        if (!times) continue;
+        if (offRoad && speed > 4) sparks.puff({ kind: 'smoke', at: [wx, 0.25, wz], go: [-fx * speed * 0.12, 1.5, -fz * speed * 0.12], spread: 0.9, life: 1, size: 0.55, grow: 3.4, color: look.dust, alpha: 0.5, drag: 1.2 }, times);
+        else if (slide) sparks.puff({ kind: 'smoke', at: [wx, 0.25, wz], go: [fx * speed * 0.18, 0.9, fz * speed * 0.18], spread: 0.6, life: 1.1, size: 0.5, grow: 4, color: '#d5d8dc', alpha: 0.34, drag: 1.2 }, times);
+        // The color says how much turbo the drift has earned.
+        if (charge > 0.7) sparks.puff({ kind: 'spark', at: [wx, 0.12, wz], go: [-fx * 3 + fz * s * 1.6, 2.6, -fz * 3 - fx * s * 1.6], spread: 1.5, life: 0.4, size: 0.075, color: charge > 1.5 ? '#ff7a18' : '#3aa6ff', power: 11, weight: 12 }, times);
+      }
+    };
+
     let left = 0;
     let waiting: Input[] = [];
     let view = me >= 0 ? me : 0;
-    const eye = new THREE.Vector3();
-    let placed = false;
+        let placed = false;
     let heading = 0;
     let turned = models.map(() => 0);
     stage.loop((dt, now) => {
@@ -159,13 +202,25 @@ export default function Kart() {
         m.g.position.set(x, 0, z); m.g.rotation.y = angle;
         turned[i] = marks & 2 ? turned[i]! + dt * 13 : turned[i]! * Math.exp(-10 * dt) % (Math.PI * 2);
         m.body.rotation.y += (lean + turned[i]! - m.body.rotation.y) * Math.min(1, dt * 14);
-        m.body.position.y = Math.sin(now / 45 + i) * 0.015;
-        for (const w of m.wheels) w.rotation.x += speed * dt * 2.4;
-        for (const f of m.flames) { f.visible = (marks & 1) === 1; f.scale.z = 0.8 + Math.random() * 0.6; }
+        m.body.position.y = Math.sin(now / 45 + i) * 0.008;
+        // It leans out of the turn.
+        const turn = i === me && mine ? steer : Math.max(-1, Math.min(1, -turnTo(p[2], q[2]) * 9));
+        m.body.rotation.z += (turn * Math.min(1, speed / 25) * 0.07 - m.body.rotation.z) * Math.min(1, dt * 8);
+        m.pose(turn, speed, dt);
+        for (const f of m.flames) { f.visible = (marks & 1) === 1; f.scale.set(1, 1, 1 + Math.random() * 0.5); }
+        const near = ((Math.round(q[5]) % track.n) + track.n) % track.n;
+        const lat = i === me && mine ? mine.lat : (x - track.x[near]!) * -Math.cos(track.a[near]!) + (z - track.z[near]!) * Math.sin(track.a[near]!);
+        effects(i, x, z, angle, speed, marks, lat, i === me && mine ? Math.abs(mine.drift) : 0, dt);
         dots.current?.children[i]?.setAttribute('transform', `translate(${-x} ${-z})`);
         if (i === view) motor.set(b.over ? 0 : Math.min(1.3, speed / 32));
       }
-      boxes.forEach((m, i) => { m.visible = (b.boxes & (1 << i)) !== 0; m.children[0]!.rotation.y = now / 700 + i; });
+      parts.fire.uniforms.uTime!.value = stage.time.value;
+      for (const [i, { x, z }] of track.boxes.entries()) if (boxesWere & (1 << i) && !(b.boxes & (1 << i))) {
+        sparks.puff({ kind: 'spark', at: [x, 1.3, z], go: [0, 3, 0], spread: 6, life: 0.6, size: 0.1, color: '#ffc93c', power: 9, weight: 9 }, 20);
+        sparks.puff({ kind: 'paper', at: [x, 1.3, z], go: [0, 4, 0], spread: 5, life: 1, size: 0.3, color: '#ffb01f', weight: 9 }, 10);
+      }
+      boxesWere = b.boxes;
+      boxes.forEach((m, i) => { m.visible = (b.boxes & (1 << i)) !== 0; const [c] = m.children; c!.rotation.set(0.35, now / 700 + i, 0); c!.position.y = 1.35 + Math.sin(now / 420 + i) * 0.13; });
       traps(b.traps, () => { /* they do not move */ });
       tops(b.tops, (g, x, z) => { g.position.x += (x - g.position.x) * Math.min(1, dt * 16); g.position.z += (z - g.position.z) * Math.min(1, dt * 16); g.rotation.y += dt * 22; });
 
@@ -176,18 +231,21 @@ export default function Kart() {
       const speed = view === me && mine ? Math.hypot(mine.vx, mine.vz) : b.k[view]![3];
       const tall = camera.aspect < 1;
       const back = (tall ? 9 : 7.2) + speed * 0.03;
-      eye.set(x - Math.sin(heading) * back, tall ? 5.4 : 4, z - Math.cos(heading) * back);
-      camera.position.copy(eye);
+      shake = Math.max(0, shake - dt * 2.2);
+      const [jx, jy] = [Math.sin(now * 0.061) * shake * shake * 0.35, Math.sin(now * 0.083) * shake * shake * 0.3];
+      camera.position.set(x - Math.sin(heading) * back + jx, (tall ? 5 : 3.5) + jy, z - Math.cos(heading) * back);
       camera.lookAt(x + Math.sin(heading) * 7, 1.2, z + Math.cos(heading) * 7);
       const fov = (tall ? 74 : 62) + Math.max(0, speed - 20) * 0.7;
       camera.fov += (fov - camera.fov) * Math.min(1, dt * 5);
       camera.updateProjectionMatrix();
-    });
+      stage.post.speed = CALM ? 0 : Math.max(0, Math.min(1, (speed - 30) / 11));
+    }, () => setShow('ready'));
     return () => { stop(); keys.stop(); motor.stop(); stage.dispose(); };
-  }, [first]);
+  }, [first, again]);
 
   return (
     <div className="arena" ref={host}>
+      <Veil show={show} />
       {hud && (
         <>
           <div className="race" role="status"><b>{hud.place}°<small> de {hud.of}</small></b><span>Vuelta {hud.lap} de {hud.laps}</span><span>{hud.time}</span>{hud.note && <em>{hud.note}</em>}</div>
