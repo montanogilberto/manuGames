@@ -82,7 +82,7 @@ export function footballer(shirt: number, skin: number, keeper: boolean, seed: n
   const now = empty();
   let [stride, kick, lean, before, joy] = [seed, 1, 0, 0, 0];
   return {
-    g,
+    g, /** For the games that place the body by themselves, instead of calling `move`. */ bones: by,
     kick() { kick = 0; },
     move({ speed, cheer, sad, guard, now: t, dt }: Doing) {
       const run = Math.min(1, speed / 7);
