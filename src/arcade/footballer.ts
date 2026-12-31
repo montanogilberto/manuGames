@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { reachFor, Spring, Steps, type Reach } from './gfx/limbs.ts';
 import { contact } from './scene.ts';
 
 /** Bones, with their parent and their place in it. */
@@ -62,9 +63,13 @@ function body(shirt: number, skin: number, keeper: boolean, hair: number): THREE
 }
 
 /** What the body is doing, for `Footballer.move`. */
-export interface Doing { /** Meters per second. */ speed: number; cheer: boolean; sad: boolean; /** Ready to stop the ball. */ guard: number; now: number; dt: number }
+export interface Doing { /** Meters per second. */ speed: number; cheer: boolean; sad: boolean; /** Ready to stop the ball. */ guard: number; now: number; dt: number; /** How it moves over the grass, in meters per second. */ vx: number; vz: number; /** What it looks at, in the world. */ lookX: number; lookZ: number }
 type Pose = Record<Bone, [x: number, y: number, z: number]> & { rise: number };
 const empty = (): Pose => ({ ...Object.fromEntries(BONES.map(([b]) => [b, [0, 0, 0]])), rise: 0 }) as unknown as Pose;
+
+/** From the hip to the knee, from the knee to the ankle, and from the ankle to the grass. */
+const [THIGH, SHIN, ANKLE] = [0.45, 0.45, 0.116];
+const LEGS = [['thighL', 'shinL', 'footL'], ['thighR', 'shinR', 'footR']] as const;
 
 export function footballer(shirt: number, skin: number, keeper: boolean, seed: number) {
   const g = new THREE.Group();
@@ -80,16 +85,35 @@ export function footballer(shirt: number, skin: number, keeper: boolean, seed: n
   g.add(mesh, shade);
   const by = Object.fromEntries(bones.map((b) => [b.name, b])) as Record<Bone, THREE.Bone>;
   const now = empty();
-  let [stride, kick, lean, before, joy] = [seed, 1, 0, 0, 0];
+  let [kick, lunge, joy, planted, oldX, oldZ, turned] = [1, 1, 0, 0, 0, 0, 0];
+  const steps = new Steps({ base: 0.9, perSpeed: 0.27, wide: 0.15, lift: 0.09, liftFast: 0.34, fast: 7.5 });
+  // The weight of the body: it leans to speed up, to brake and to turn, and it takes a moment to straighten.
+  const [ahead, aside, hitX, hitZ] = [new Spring(1.7, 0.75), new Spring(1.7, 0.75), new Spring(2.1, 0.42), new Spring(2.1, 0.42)];
+  const leg: Reach = { x: 0, z: 0, bend: 0, stretch: 0 };
+  const [spot, back] = [new THREE.Vector3(), new THREE.Quaternion()];
   return {
     g,
+    /** Which foot has just stepped, and where the feet are, for prints and dust. */ steps,
     kick() { kick = 0; },
-    move({ speed, cheer, sad, guard, now: t, dt }: Doing) {
+    /** Puts a leg in to take the ball. */
+    lunge() { lunge = 0; },
+    /** Somebody ran into it, in the direction (x, z) of the world. Only for the eyes. */
+    bump(x: number, z: number) { const [c, s] = [Math.cos(g.rotation.y), Math.sin(g.rotation.y)]; hitX.hit(Math.max(-3, Math.min(3, x * s + z * c))); hitZ.hit(-Math.max(-3, Math.min(3, x * c - z * s))); },
+    move({ speed, cheer, sad, guard, now: t, dt, vx, vz, lookX, lookZ }: Doing) {
+      const angle = g.rotation.y;
+      const [c, s] = [Math.cos(angle), Math.sin(angle)];
+      const step = Math.max(dt, 1e-3);
+      // What the speed changed since the last image, seen from the body. A jump to another place is not a push.
+      const [px, pz] = [vx - oldX, vz - oldZ];
+      const pushed = Math.hypot(px, pz) < 6 ? 1 / step : 0;
+      oldX = vx; oldZ = vz;
+      ahead.to(Math.max(-0.3, Math.min(0.3, (px * s + pz * c) * pushed * 0.012)), dt); aside.to(Math.max(-0.28, Math.min(0.28, (px * c - pz * s) * pushed * 0.014)), dt);
+      hitX.to(0, dt); hitZ.to(0, dt);
+      steps.move(g.position.x, g.position.z, angle, vx, vz, dt);
       const run = Math.min(1, speed / 7);
-      stride += speed * dt * 1.55 + dt * 0.4 * (1 - run);
-      kick = Math.min(1, kick + dt / 0.42);
-      lean += ((speed - before) * 0.05 - lean) * Math.min(1, dt * 7);
-      before += (speed - before) * Math.min(1, dt * 9);
+      // The arms go with the feet: when a foot lands, it is at its most forward.
+      const stride = steps.phase * Math.PI * 2 + Math.PI / 2;
+      kick = Math.min(1, kick + dt / 0.42); lunge = Math.min(1, lunge + dt / 0.5);
       joy += ((cheer ? 1 : 0) - joy) * Math.min(1, dt * 8);
       const p = empty();
       // Running: each leg pushes back straight, folds, and comes forward. A negative turn goes to the front.
@@ -99,8 +123,8 @@ export function footballer(shirt: number, skin: number, keeper: boolean, seed: n
         p[arm][0] = -Math.sin(a) * 0.95 * run + Math.sin(t / 900 + s + seed) * 0.04; p[fore][0] = -1.45 * run - 0.18;
       }
       p.armL[2] = -0.13 - 0.05 * run; p.armR[2] = 0.13 + 0.05 * run;
-      p.chest[1] = Math.sin(stride) * 0.2 * run; p.hips[1] = -Math.sin(stride) * 0.11 * run; p.hips[0] = 0.13 * run + lean; p.chest[0] = 0.06 * run + Math.sin(t / 750 + seed) * 0.018; p.head[0] = -0.12 * run; p.head[1] = -p.chest[1] * 0.8;
-      p.rise = Math.abs(Math.cos(stride)) * 0.075 * run - 0.02 * run;
+      p.chest[1] = Math.sin(stride) * 0.2 * run; p.hips[1] = -Math.sin(stride) * 0.11 * run; p.hips[0] = 0.13 * run + ahead.value + hitX.value; p.hips[2] = -aside.value + hitZ.value; p.chest[2] = aside.value * 0.45 - hitZ.value * 0.3; p.chest[0] = 0.06 * run + Math.sin(t / 750 + seed) * 0.018; p.head[0] = -0.12 * run; p.head[1] = -p.chest[1] * 0.8;
+      p.rise = Math.abs(Math.cos(stride)) * 0.075 * run - 0.07 * run;
       if (guard > 0) { // Knees bent, arms open.
         for (const side of ['L', 'R'] as const) { const s = side === 'L' ? -1 : 1; p[`thigh${side}`][0] -= 0.5 * guard; p[`shin${side}`][0] += 0.85 * guard; p[`foot${side}`][0] -= 0.35 * guard; p[`thigh${side}`][2] = s * 0.2 * guard; p[`arm${side}`][2] = s * (0.13 + 0.75 * guard); p[`arm${side}`][0] -= 0.45 * guard; p[`fore${side}`][0] -= 0.5 * guard; }
         p.hips[0] += 0.22 * guard; p.rise -= 0.1 * guard;
@@ -111,6 +135,18 @@ export function footballer(shirt: number, skin: number, keeper: boolean, seed: n
         p.thighR[0] = THREE.MathUtils.lerp(p.thighR[0], swing, over); p.shinR[0] = THREE.MathUtils.lerp(p.shinR[0], kick < 0.3 ? 1.35 : 0.12, over); p.footR[0] = 0.4 * over;
         p.armL[0] = THREE.MathUtils.lerp(p.armL[0], -swing * 0.9, over); p.armL[2] -= 0.55 * over; p.armR[2] += 0.45 * over; p.chest[1] = -swing * 0.35 * over; p.chest[0] -= 0.12 * over;
       }
+      // Down on one side with the leg stretched, and up again.
+      const reach = lunge < 1 ? Math.sin(Math.PI * lunge) ** 0.7 : 0;
+      if (reach) {
+        p.thighR[0] = THREE.MathUtils.lerp(p.thighR[0], -1.15, reach); p.shinR[0] = THREE.MathUtils.lerp(p.shinR[0], 0.15, reach); p.footR[0] = 0.35 * reach; p.thighL[0] = THREE.MathUtils.lerp(p.thighL[0], -0.75, reach); p.shinL[0] = THREE.MathUtils.lerp(p.shinL[0], 1.75, reach);
+        p.hips[0] -= 0.3 * reach; p.chest[0] += 0.3 * reach; p.armL[2] -= 0.7 * reach; p.armR[2] += 0.7 * reach; p.rise -= 0.36 * reach;
+      }
+      // The head goes after the ball, as far as a neck can; the shoulders help a little.
+      const [lx, lz] = [lookX - g.position.x, lookZ - g.position.z];
+      const near = Math.hypot(lx, lz);
+      const want = near < 0.3 ? 0 : Math.max(-1.15, Math.min(1.15, Math.atan2(lx * c - lz * s, lx * s + lz * c)));
+      turned += (want - turned) * Math.min(1, dt * 7);
+      if (!sad) { p.head[1] += turned * 0.72 * (1 - joy); p.chest[1] += turned * 0.18 * (1 - joy); p.head[0] += near < 6 ? 0.2 * (1 - near / 6) : 0; }
       if (joy > 0.02) {
         const hop = Math.abs(Math.sin(t / 165));
         for (const side of ['L', 'R'] as const) { const s = side === 'L' ? -1 : 1; p[`arm${side}`][0] = THREE.MathUtils.lerp(p[`arm${side}`][0], -2.75 + Math.sin(t / 90 + s) * 0.18, joy); p[`arm${side}`][2] = THREE.MathUtils.lerp(p[`arm${side}`][2], -s * 0.28, joy); p[`fore${side}`][0] = THREE.MathUtils.lerp(p[`fore${side}`][0], -0.25, joy); p[`shin${side}`][0] += hop * 0.7 * joy; p[`thigh${side}`][0] -= hop * 0.35 * joy; }
@@ -122,6 +158,22 @@ export function footballer(shirt: number, skin: number, keeper: boolean, seed: n
       for (const [name] of BONES) { const [n, want] = [now[name], p[name]]; for (const i of [0, 1, 2] as const) n[i] += (want[i] - n[i]) * k; by[name].rotation.set(...n); }
       now.rise += (p.rise - now.rise) * k;
       by.hips.position.y = 1.06 + now.rise;
+      // The feet stay where they stepped; the legs do what they need to reach them. A kick, a jump or a tackle is not about the ground.
+      planted += ((kick < 1 || lunge < 1 || joy > 0.05 ? 0 : 1) - planted) * Math.min(1, dt * 14);
+      if (planted < 0.02) return;
+      back.copy(by.hips.quaternion).invert();
+      LEGS.forEach(([thigh, shin, foot], i) => {
+        const f = steps.feet[i as 0 | 1];
+        const [dx, dz] = [f.x - g.position.x, f.z - g.position.z];
+        const hip = by[thigh];
+        spot.set(dx * c - dz * s, f.y + ANKLE - by.hips.position.y, dx * s + dz * c).applyQuaternion(back).sub(hip.position);
+        reachFor(leg, spot.x, spot.y, spot.z, THIGH, SHIN);
+        const mix = THREE.MathUtils.lerp;
+        hip.rotation.set(mix(hip.rotation.x, leg.x, planted), mix(hip.rotation.y, 0, planted), mix(hip.rotation.z, leg.z, planted));
+        by[shin].rotation.x = mix(by[shin].rotation.x, leg.bend, planted);
+        // Flat on the grass; in the air, the toes hang and then come up to land on the heel.
+        by[foot].rotation.x = mix(by[foot].rotation.x, -(by.hips.rotation.x + leg.x + leg.bend) + (f.down ? 0 : Math.sin(Math.PI * f.air) * 0.6 - f.air * 0.25), planted);
+      });
     },
   };
 }

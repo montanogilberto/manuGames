@@ -1,8 +1,11 @@
 import * as THREE from 'three';
-import { FIELD } from '../../shared/arcade/gol.ts';
+import { FIELD, TALL } from '../../shared/arcade/gol.ts';
 import { randomOf } from '../../shared/arcade/land.ts';
 import { READY } from './gfx/bake.ts';
+import { floodShadows } from './floodShadows.ts';
+import { decals } from './gfx/decals.ts';
 import type { Volume } from './gfx/post.ts';
+import { goalNet } from './goalNet.ts';
 import { drift } from './gfx/particles.ts';
 import { at, dye, join, plain, tube, varnished } from './gfx/shapes.ts';
 import { contact, type Setting, type Stage } from './scene.ts';
@@ -54,6 +57,8 @@ function pitch(stage: Stage): THREE.Mesh {
         // Worn ground in front of the goals and in the middle.
         vec2 g = vec2(abs(p.x) - f.x + 1.2, p.y); float bare = smoothstep(3.4, .4, length(g * vec2(1.3, .8))) + smoothstep(1.8, .2, length(p)) * .7;
         color = mix(color, vec3(.20, .155, .085) * (.7 + wear * .6), smoothstep(.55, .95, bare * (.45 + wear))*.75);
+        // Taller in some places, and wet where the night has left dew: darker, and it shines.
+        float tall = cloudy2(p / 5.3 + 7.); color *= mix(.88, 1.1, tall); float dew = smoothstep(.42, .72, cloudy(p / 23. + 3.)) * (1. - smoothstep(.4, .9, bare)); color *= 1. - dew * .16; landRough = mix(landRough, landRough * .62, dew);
         float d = boxLine(p, f); d = min(d, max(abs(p.x), abs(p.y) - f.y)); d = min(d, abs(length(p) - 3.4)); d = min(d, max(length(p) - .16, 0.));
         vec2 q = vec2(abs(p.x) - f.x, p.y); d = min(d, max(boxLine(q + vec2(2.5, 0.), vec2(2.5, 6.)), 0.)); d = min(d, max(length(q + vec2(3.6, 0.)) - .13, 0.));
         d = min(d, max(abs(length(q + vec2(3.6, 0.)) - 2.6), q.x + 5.)); d = min(d, max(abs(length(abs(p) - f) - .8), max(abs(p.x) - f.x, abs(p.y) - f.y)));
@@ -66,39 +71,22 @@ function pitch(stage: Stage): THREE.Mesh {
   return ground;
 }
 
-/** The net is a cloth of threads that swells where the ball goes in. */
-function goal(side: 1 | -1, time: THREE.IUniform<number>) {
+/** Posts and bars, with a net of real cloth. */
+function goal(side: 1 | -1, stage: Stage) {
   const { goal: half, deep } = FIELD;
-  const tall = 2.4;
+  const tall = TALL;
   const g = new THREE.Group();
   g.position.x = side * FIELD.x; g.rotation.y = side > 0 ? 0 : Math.PI;
   const bar = (r: number, ...line: [number, number, number][]) => tube(line.map((p) => ({ at: p, r })), 12);
   const frame = new THREE.Mesh(join([dye(bar(0.1, [0, 0, -half], [0, tall - 0.02, -half]), '#f6f7f8'), dye(bar(0.1, [0, 0, half], [0, tall - 0.02, half]), '#f6f7f8'), dye(bar(0.1, [0, tall, -half - 0.1], [0, tall, half + 0.1]), '#f6f7f8'),
     ...[-half, half].map((z) => dye(bar(0.035, [0, tall, z], [deep * 0.6, tall, z], [deep, 0, z]), '#8b939c')), dye(bar(0.035, [deep, 0.02, -half], [deep, 0.02, half]), '#8b939c')]), varnished(0.3, 0.6));
   frame.castShadow = true;
-  // Back, roof and sides, with coordinates in meters for the threads.
-  const [p, uv, index]: [number[], number[], number[]] = [[], [], []];
-  const sheet = (nx: number, ny: number, at3: (u: number, v: number) => number[], long: [number, number]) => { const o = p.length / 3; for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { p.push(...at3(i / nx, j / ny)); uv.push((i / nx) * long[0], (j / ny) * long[1]); if (i < nx && j < ny) { const k = o + j * (nx + 1) + i; index.push(k, k + 1, k + nx + 1, k + 1, k + nx + 2, k + nx + 1); } } };
-  sheet(28, 12, (u, v) => [deep - deep * 0.4 * v, tall * v, (u * 2 - 1) * half], [half * 2, 2.6]);
-  sheet(28, 5, (u, v) => [deep * 0.6 * v, tall, (u * 2 - 1) * half], [half * 2, deep * 0.6]);
-  for (const z of [-half, half]) sheet(8, 10, (u, v) => [(deep - deep * 0.4 * v) * u, tall * v, z], [deep, tall]);
-  const cloth = new THREE.BufferGeometry();
-  cloth.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); cloth.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); cloth.setIndex(index);
-  const push = { uHit: { value: new THREE.Vector3(0, 1, 0) }, uForce: { value: 0 }, uTime: time };
-  const net = new THREE.Mesh(cloth, new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, transparent: true, depthWrite: false, uniforms: push,
-    vertexShader: 'uniform vec3 uHit; uniform float uForce, uTime; varying vec2 vAt; void main() { vec3 q = position; float hang = sin(q.y * 1.3) * step(.1, q.x); q.x += hang * (.10 + .03 * sin(uTime * 1.4 + q.z * 1.7)); vec3 d = q - uHit; q.x += uForce * exp(-dot(d.yz, d.yz) * .55) * step(.2, q.x); vAt = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(q, 1.); }',
-    fragmentShader: 'varying vec2 vAt; void main() { vec2 p = vAt / .17; p = vec2(p.x + p.y, p.x - p.y) * .7071; vec2 w = fwidth(p); vec2 g = abs(fract(p) - .5); vec2 l = smoothstep(.5 - .07 - w, vec2(.5 - .07) + w * .2, g); float a = max(l.x, l.y); a = mix(a, .22, smoothstep(.35, 1.1, max(w.x, w.y))); gl_FragColor = vec4(vec3(1.15), a * .8); }',
-  }));
-  net.renderOrder = 3;
-  g.add(frame, net);
-  let [shift, speed] = [0, 0];
+  const net = goalNet(stage.quality.tier, stage.time);
+  g.add(frame, net.mesh);
   return {
     g,
-    /** `z` and `y` are where the ball went in. */
-    hit(z: number, y: number) { push.uHit.value.set(1, y, side > 0 ? z : -z); speed = 9; },
-    /** A spring: it goes back to its place with some swings. */
-    move(dt: number) { const s = Math.min(dt, 0.033); speed += (-90 * shift - 5 * speed) * s; shift += speed * s; push.uForce.value = shift; },
+    /** Where the ball is, in the world. */
+    move(dt: number, x: number, y: number, z: number): void { net.move(dt, side * x - FIELD.x, y, side * z); },
   };
 }
 const wall = (w: number, h: number, d: number, x: number, y: number, z: number, color: THREE.ColorRepresentation, rx = 0, ry = 0) => dye(at(new THREE.BoxGeometry(w, h, d), x, y, z, rx, ry), color);
@@ -172,7 +160,12 @@ function boards(time: THREE.IUniform<number>): THREE.Object3D[] {
 export function stadium(stage: Stage) {
   const { quality } = stage;
   const g = new THREE.Group();
-  const goals = [goal(-1, stage.time), goal(1, stage.time)];
+  const goals = [goal(-1, stage), goal(1, stage)];
+  // One tower already gives the real shadows, where there are any.
+  const shadows = floodShadows(TOWERS.filter((_, i) => !quality.shadow || i !== 2).map(({ from: { x, y, z } }) => ({ x, y, z, power: quality.shadow ? 0.3 : 0.42 })), 9);
+  /** Prints on the wet grass, and earth that comes up. */
+  const prints = decals({ shape: 'foot', count: quality.tier === 'low' ? 60 : 260, life: 14 }, stage.time);
+  g.add(shadows.mesh, prints.mesh);
   g.add(pitch(stage), ...goals.map((o) => o.g), ...boards(stage.time));
   const concrete = plain(0.88);
   const around = new THREE.Mesh(dye(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2).translate(0, -0.06, 0), '#39424a'), concrete);
@@ -207,7 +200,7 @@ export function stadium(stage: Stage) {
   const cloth = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { uTime: stage.time }, vertexShader: 'uniform float uTime; varying float vS; void main() { vec3 p = position; float k = uv.x; p.z += sin(uv.x * 5. - uTime * 7.) * .09 * k; vS = .8 + .3 * cos(uv.x * 5. - uTime * 7.) * k; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }', fragmentShader: 'varying float vS; void main() { gl_FragColor = vec4(vec3(.95, .42, .03) * vS, 1.); }' });
   for (const x of [-1, 1]) for (const z of [-1, 1]) { const pole = new THREE.Mesh(dye(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 8), '#f2f2ee'), concrete); pole.position.set(x * FIELD.x, 0.75, z * FIELD.z); const f = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.36, 8, 2).translate(0.275, 0.55, 0), cloth); pole.add(f); g.add(pole); }
   g.add(drift({ count: Math.round(280 * quality.detail), color: new THREE.Color(0.8, 0.9, 1), size: 0.045, wind: [0.4, 0.06, 0.2], box: [50, 16, 50], alpha: 0.4 }, stage.time));
-  return { g, goals, /** How happy each half is, from 0 to 1. */ joy: uJoy.value };
+  return { g, goals, shadows, prints, /** How happy each half is, from 0 to 1. */ joy: uJoy.value };
 }
 
 /** Twelve black pentagons among white hexagons: the corners of an icosahedron say where. */
