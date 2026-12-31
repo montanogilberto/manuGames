@@ -97,6 +97,8 @@ dd { text-align: right; }
 .nick { font-size: 22px; }
 .code { letter-spacing: .12em; font-weight: 700; }
 strong.code { font-size: 26px; }
+.qr { display: grid; place-items: center; width: 200px; height: 200px; }
+.qr img { width: 100%; border-radius: var(--r); }
 .flat { margin-top: 0; }
 .problem { color: #ff9d96; font-weight: 600; }
 .small.play, .small.plain { min-height: 44px; min-width: 0; padding: 0 18px; font-size: 16px; flex: none; justify-self: start; }

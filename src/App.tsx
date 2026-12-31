@@ -5,7 +5,7 @@ import { useFriends } from './friends.ts';
 import { FriendsPage } from './FriendsPage.tsx';
 import { FriendsRow, Stage } from './HomePage.tsx';
 import { lobby, useLobby } from './lobby.ts';
-import { LobbyPage, Notices } from './LobbyPage.tsx';
+import { LobbyPage, MenuChat, Notices } from './LobbyPage.tsx';
 import { useVoice, voice, type VoiceStatus } from './voice.ts';
 import { VoiceBar } from './VoiceControl.tsx';
 import { useRoute, useLive, useSavedList, type Status } from './hooks.ts';
@@ -191,6 +191,7 @@ export function App() {
         {section('Amigos', <FriendsRow friends={friends} join={joinButton} />)}
         <Stage games={[...recentGames, ...popular.filter((g) => !recentGames.includes(g))]} played={recentGames.length} activity={activity}
           actions={(g) => <>{play(g, recentGames.includes(g) ? 'Seguir jugando' : 'Jugar')}{star(g)}</>} />
+        {section('Chat', <MenuChat friends={friends} />)}
         {section('Descubre más', (
           <>
             <div className="chips" role="group" aria-label="Filtrar juegos">
@@ -259,7 +260,7 @@ export function App() {
   const selected = route.startsWith('juego/') ? GAMES.find((g) => g.id === route.slice(6)) : undefined;
   const invited = route.startsWith('grupo/') ? cleanGroup(route.slice(6)) : '';
   const onFriends = route === 'amigos' || invited !== '';
-  const page = query.trim() ? results() : selected ? gamePage(selected) : route === 'favoritos' ? favoritesPage() : route === 'sala' ? <LobbyPage friends={friends} join={(id) => void join(id)} /> : onFriends ? <FriendsPage friends={friends} invited={invited} last={recent[0]} join={joinButton} /> : home();
+  const page = query.trim() ? results() : selected ? gamePage(selected) : route === 'favoritos' ? favoritesPage() : route === 'sala' ? <LobbyPage friends={friends} join={(id) => void join(id)} /> : route === 'chat' ? <><h1>Chat</h1><MenuChat friends={friends} /></> : onFriends ? <FriendsPage friends={friends} invited={invited} last={recent[0]} join={joinButton} /> : home();
   const at = (here: boolean) => (here ? 'page' : undefined);
 
   return (
@@ -272,7 +273,8 @@ export function App() {
       <nav aria-label="Principal" onClick={() => setQuery('')}>
         <a href="#/" aria-current={at(route === '')}><Icon name="home" /><span>Inicio</span></a>
         <a href="#/favoritos" aria-current={at(route === 'favoritos')}><Icon name="star" /><span>Favoritos</span></a>
-        <a href="#/sala" aria-current={at(route === 'sala')}><Icon name="chat" /><span>Sala</span></a>
+        <a href="#/chat" aria-current={at(route === 'chat')}><Icon name="chat" /><span>Chat</span></a>
+        <a href="#/sala" aria-current={at(route === 'sala')}><Icon name="room" /><span>Sala</span></a>
         <a href="#/amigos" aria-current={at(onFriends)}><Icon name="friends" /><span>Amigos</span></a>
         <hr />
         {GAMES.map((g) => <a key={g.id} className="shortcut" href={`#/juego/${g.id}`} aria-current={at(selected === g)}><img src={g.cover} alt="" /><span>{g.name}</span></a>)}

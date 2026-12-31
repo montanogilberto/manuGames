@@ -57,9 +57,6 @@ export interface Game {
 
 const address = (configured: string | undefined, published: string) => (configured || published).replace(/\/+$/, '');
 
-/** Quinto Asalto is not published yet: it only shows in development, or where its address is configured. */
-const QUINTO = address(import.meta.env.VITE_QUINTOASALTO_URL, import.meta.env.DEV ? 'http://localhost:5180' : '');
-
 /** To add a game, add an entry here. Everything else on the page is built from this list. */
 export const GAMES: Game[] = [
   {
@@ -115,17 +112,17 @@ export const GAMES: Game[] = [
       { id: 'brawl', name: 'Batalla campal', text: 'Equipos de 2 contra 2 hasta 4 contra 4.', image: fightBrawl },
     ],
   },
-  ...(QUINTO ? [{
+  {
     id: 'quintoasalto',
     name: 'Quinto Asalto',
     tagline: 'Disparos 3D por equipos',
     about: 'Asaltos de una sola vida: gana el equipo que llegue primero a cinco. Juega contra bots, busca rivales o abre una sala privada para tus amigos.',
     players: '1 a 10 jugadores',
     devices: 'Computadora con mouse',
-    tags: ['online', 'solo'] satisfies Tag[],
+    tags: ['online', 'solo'],
     cover: quintoCover,
-    url: QUINTO,
-    room: (code: string) => `/#sala=${code}`,
+    url: address(import.meta.env.VITE_QUINTOASALTO_URL, 'https://rivalsgmo.azurewebsites.net'),
+    room: (code) => `/#sala=${code}`,
     modes: [],
-  }] : []),
+  },
 ];

@@ -3,6 +3,7 @@ import { cleanGroup, isGroup, GROUP_LENGTH, ROOM_CODE } from '../shared/friends.
 import type { Privacy } from '../shared/lobby.ts';
 import type { Friends } from './friends.ts';
 import { GAMES } from './games.ts';
+import { QrCode } from './QrCode.tsx';
 import { VoiceBubble, VoiceEntry } from './VoiceControl.tsx';
 
 type JoinButton = (id: string, nick: string, open: boolean) => ReactNode;
@@ -81,17 +82,26 @@ function Connect({ friends, invited }: { friends: Friends; invited: string }) {
   );
 }
 
+/** Computers without a messages app do nothing with an sms: link. */
+const HAS_SMS = matchMedia('(pointer: coarse)').matches || /Mac/.test(navigator.userAgent);
+
 function Share({ group }: { group: string }) {
   const [copied, setCopied] = useState('');
   const copy = async (text: string, done: string) => {
     try { await navigator.clipboard.writeText(text); setCopied(done); } catch { setCopied('No se pudo copiar. Escribe el código a mano.'); }
   };
+  const link = `${location.origin}${location.pathname}#/grupo/${group}`;
+  const message = encodeURIComponent(`¡Vamos a jugar! Entra a mi grupo en manuGames: ${link}`);
   return (
     <div className="panel">
       <div className="field"><span>Código del grupo</span><strong className="code">{group}</strong></div>
+      <QrCode text={link} label={`Código QR para entrar al grupo ${group}`} />
+      <p className="note flat">Si están juntos, que lo escaneen con la cámara de su teléfono.</p>
       <div className="row">
+        <a className="plain small" href={`https://wa.me/?text=${message}`} target="_blank" rel="noopener noreferrer">WhatsApp</a>
+        {HAS_SMS && <a className="plain small" href={`sms:?&body=${message}`}>SMS</a>}
         <button className="plain small" type="button" onClick={() => copy(group, 'Código copiado.')}>Copiar código</button>
-        <button className="plain small" type="button" onClick={() => copy(`${location.origin}${location.pathname}#/grupo/${group}`, 'Enlace copiado.')}>Copiar enlace</button>
+        <button className="plain small" type="button" onClick={() => copy(link, 'Enlace copiado.')}>Copiar enlace</button>
       </div>
       <p className="note flat" role="status">{copied || 'Compártelo solo con personas que conoces: quien lo tenga puede verte y entrar a tus salas abiertas.'}</p>
     </div>

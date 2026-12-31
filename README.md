@@ -22,8 +22,6 @@ El menú abre los juegos publicados. Para abrir los de tu computadora, copia `.e
 
 Agrega una entrada a `GAMES` en [`src/games.ts`](src/games.ts) y su portada en `src/assets/`. Las tarjetas, la búsqueda y la página del juego salen de esa lista. El juego necesita un `/icon.svg`: con él se revisa si el servidor responde. Si acepta un enlace directo a una sala privada, ponlo en `room` para que funcione Unirse. Regístralo también en [`shared/catalog.ts`](shared/catalog.ts), que es lo que conoce el servidor.
 
-Quinto Asalto todavía no está publicado: solo aparece en desarrollo o si defines `VITE_QUINTOASALTO_URL` al compilar.
-
 Los juegos se abren como página completa porque sus servidores no permiten mostrarse dentro de otra (`X-Frame-Options: DENY`).
 
 ## Jugadores en línea
@@ -42,7 +40,7 @@ Reglas que hay que conservar, porque los juegos pueden atraer a menores:
 
 - Nadie aparece hasta que toca el botón para conectarse, y solo se entra a salas que su dueño abrió.
 - Sin texto libre. En la [Sala](#sala) solo se habla con frases de una lista, y el servidor rechaza cualquier otra cosa. La única conversación abierta es la [voz del grupo](#voz-del-grupo): nadie entra sin tocar **Entrar a la voz**, y solo la oye quien también entró. Los apodos salen de las listas de [`shared/friends.ts`](shared/friends.ts) y el servidor rechaza cualquier otro.
-- Los códigos no se escriben en registros ni viajan al servidor en la dirección: el enlace de un grupo los lleva después del `#`.
+- Los códigos no se escriben en registros ni viajan al servidor en la dirección: el enlace de un grupo los lleva después del `#`. Los botones **WhatsApp** y **SMS** abren la app de la persona con ese enlace ya escrito; ella elige a quién enviarlo. El menú no envía mensajes ni pide teléfonos. El **QR** lleva el mismo enlace y se dibuja en el navegador.
 
 Límites conocidos:
 
@@ -52,7 +50,7 @@ Límites conocidos:
 
 ### Sala
 
-Es el punto de encuentro de toda la plataforma, no de un juego. Quien toca **Entrar a la sala** ve a los demás que entraron (hasta 100): avatar, estado (en línea, jugando, ausente), juego y mundo, y si puede unirse. Hay chat con frases para todos o para el grupo, invitaciones y avisos. Quien no entra no aparece ni ve a nadie.
+Es el punto de encuentro de toda la plataforma, no de un juego. Quien toca **Entrar a la sala** ve a los demás que entraron (hasta 100): avatar, estado (en línea, jugando, ausente), juego y mundo, y si puede unirse. Hay chat con frases para todos o para el grupo, invitaciones y avisos. Quien no entra no aparece ni ve a nadie. El mismo chat está también en **Inicio** y en **Chat**, en el menú; entrar ahí es entrar a la Sala.
 
 - Usa un WebSocket en `/api/live`. Si se corta, regresa solo; sin conexión, la persona sale a los 20 segundos.
 - Una invitación abre una partida privada solo a esa persona, por 2 minutos.
@@ -129,6 +127,6 @@ Si el backend no responde, el servidor guarda hasta 1,000 eventos en memoria y r
 | --- | --- | --- |
 | superGMO | Enlace `/join/CÓDIGO` | Publicar la versión que tiene `/api/online` |
 | fightGMO | Enlace `/join/CÓDIGO` | Publicar la versión que tiene `/api/online` |
-| Quinto Asalto | Enlace `/#sala=CÓDIGO` | Agregar `/api/online` y publicarlo |
+| Quinto Asalto | Enlace `/#sala=CÓDIGO` | Agregar `/api/online` |
 
 Para no tener que pegar el código, cada juego tendría que avisar al menú cuando se abre, se llena o se cierra una sala.

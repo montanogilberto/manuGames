@@ -79,14 +79,45 @@ function Chat() {
   );
 }
 
+/** Connects first when needed. Shared by every way into the room. */
+function useEnter(friends: Friends) {
+  const { link, doing } = useLobby();
+  const entering = friends.doing === 'connect' || doing === 'enter' || (friends.on && link !== 'on');
+  const enter = async () => { if (friends.on || await friends.connect(friends.group)) lobby.enter(); };
+  return { entering, enter };
+}
+
+/** The chat by itself, for the menu. Nobody appears in it until they touch the button. */
+export function MenuChat({ friends }: { friends: Friends }) {
+  const { link, inside, count } = useLobby();
+  const { entering, enter } = useEnter(friends);
+  if (inside) {
+    return (
+      <>
+        {link !== 'on' && <p className="wait" role="status"><span className="spinner" />Reconectando…</p>}
+        <Chat />
+      </>
+    );
+  }
+  return (
+    <div className="panel chat">
+      <div className="row"><Avatar nick={friends.nick} /><strong className="nick">{friends.nick}</strong></div>
+      <p>Saluda y ponte de acuerdo para jugar.</p>
+      <p className="note flat">Al entrar, todos en la sala ven tu apodo y el juego que abras desde aquí.</p>
+      {link === 'on' && <p className="status up">{count === 1 ? '1 persona en la sala' : `${count} personas en la sala`}</p>}
+      {friends.error && <p className="problem" role="alert">{friends.error}</p>}
+      <button className="play" type="button" disabled={entering} aria-busy={entering} onClick={() => void enter()}>{entering ? <><span className="spinner" />Conectando…</> : 'Entrar al chat'}</button>
+    </div>
+  );
+}
+
 /** The social room of the platform: who is here, what they play, joining them and talking. */
 export function LobbyPage({ friends, join }: { friends: Friends; join: (host: string) => void }) {
   const { link, inside, count, people, privacy, doing } = useLobby();
   const [filter, setFilter] = useState<Filter>('all');
-  const entering = friends.doing === 'connect' || doing === 'enter' || (friends.on && link !== 'on');
+  const { entering, enter } = useEnter(friends);
 
   if (!inside) {
-    const enter = async () => { if (friends.on || await friends.connect(friends.group)) lobby.enter(); };
     return (
       <>
         <h1>Sala</h1>
