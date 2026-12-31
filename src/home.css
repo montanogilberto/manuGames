@@ -1,0 +1,39 @@
+/* Home page: faces of the group, the games on a stage, and rows to discover. */
+.offline { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.offline > div { flex: 1 1 260px; }
+.faces { list-style: none; margin: 0; padding: 4px 0 8px; display: flex; gap: 12px; overflow-x: auto; scrollbar-width: thin; }
+.faces li { flex: 0 0 116px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 15px; line-height: 1.25; }
+.faces li > span:not(.avatar, .bubble) { color: var(--muted); font-size: 14px; }
+.faces .avatar, .offline .avatar { width: 80px; height: 80px; font-size: 42px; margin-bottom: 4px; }
+.faces .avatar[data-state]::after { width: 22px; height: 22px; right: 1px; bottom: 1px; border-color: var(--bg); }
+.faces .small { margin-top: 4px; }
+.more { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.more .avatar { background: var(--panel); font-size: 24px; font-weight: 700; }
+.more:hover .avatar { background: var(--hover); }
+
+.shelf { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: thin; padding-bottom: 8px; }
+.shelf > * { flex: none; scroll-snap-align: start; }
+.shelf .tile { width: 260px; }
+.shelf.squares .tile { width: 150px; }
+.shelf.squares .shot img { aspect-ratio: 1; }
+
+.stage { position: relative; isolation: isolate; overflow: hidden; border-radius: 20px; padding: 24px 28px 28px; background: #000; }
+.backdrop { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; opacity: .45; filter: blur(14px); transform: scale(1.08); }
+.stage h2 { font-size: 17px; }
+.about { display: grid; gap: 4px; }
+.about p { font-size: 18px; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.covers { scroll-padding: 6px; padding: 6px 6px 10px; margin-inline: -6px; }
+.covers button { width: clamp(220px, 30vw, 360px); padding: 0; border-radius: 16px; background: none; opacity: .7; }
+.covers button:hover { opacity: 1; }
+.covers button[aria-pressed='true'] { opacity: 1; outline: 3px solid #fff; outline-offset: 3px; }
+.covers img { width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; }
+.stage .actions { margin-top: 0; }
+
+@media (max-width: 760px) {
+  .stage { padding: 18px 16px 20px; }
+  .faces li { flex-basis: 96px; }
+  .faces .avatar, .offline .avatar { width: 64px; height: 64px; font-size: 34px; }
+  .shelf .tile { width: 210px; }
+  .shelf.squares .tile { width: 124px; }
+}
