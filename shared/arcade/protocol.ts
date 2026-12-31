@@ -16,6 +16,7 @@ export const SETTINGS: Record<ArcadeId, Record<string, Setting>> = {
   },
   golgmo: {
     size: { label: 'Equipos', values: { 2: '2 contra 2', 1: '1 contra 1', 3: '3 contra 3' } },
+    sides: { label: 'Las personas juegan', values: { contra: 'Unas contra otras', juntas: 'En el mismo equipo' } },
     minutes: { label: 'Duración', values: { 2: '2 minutos', 3: '3 minutos', 5: '5 minutos' } },
     bots: BOTS,
   },

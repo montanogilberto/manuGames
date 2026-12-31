@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Game } from './games.ts';
 import { recordDown } from './session.ts';
 
-/** The page is the part after #: '' is home, 'favoritos', 'sala', 'amigos', 'grupo/<code>', or 'juego/<id>'. */
+/** The page is the part after #: '' is home, 'favoritos', 'chat', 'sala', 'amigos', 'perfil', 'grupo/<code>', 'cuenta/<code>', or 'juego/<id>'. */
 export function useRoute() {
   const read = () => location.hash.replace(/^#\/?/, '');
   const [route, setRoute] = useState(read);
@@ -62,6 +62,17 @@ async function countPlayers(url: string): Promise<number | null> {
   }
 }
 
+/** The games that live in this site share one server, and one answer. */
+async function liveHere(id: string): Promise<[up: boolean, players: number | null]> {
+  try {
+    const res = await fetch('/api/arcade/online', { signal: AbortSignal.timeout(PATIENCE), cache: 'no-store' });
+    const players = (await res.json() as Record<string, unknown>)[id];
+    return [res.ok, typeof players === 'number' ? players : null];
+  } catch {
+    return [false, null];
+  }
+}
+
 export interface Live { status: Status; players: number | null }
 const UNKNOWN: Live = { status: 'checking', players: null };
 
@@ -73,10 +84,10 @@ export function useLive(games: Game[]) {
     const pending = new Set<string>();
     const check = () => {
       if (document.hidden) return;
-      for (const { id, url } of games) {
+      for (const { id, url, here } of games) {
         if (pending.has(id)) continue;
         pending.add(id);
-        void Promise.all([answers(url), countPlayers(url)]).then(([up, players]) => {
+        void (here ? liveHere(id) : Promise.all([answers(url), countPlayers(url)])).then(([up, players]) => {
           pending.delete(id);
           if (!up) recordDown(id);
           if (mounted) setLive((all) => ({ ...all, [id]: { status: up ? 'up' : 'down', players: up ? players : null } }));

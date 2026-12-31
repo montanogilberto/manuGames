@@ -98,3 +98,18 @@ test('over HTTP: connects, limits attempts and rejects big or foreign requests',
     server.close(); server.closeAllConnections();
   }
 });
+
+test('a skin comes from the list, is seen by the group, and can be changed while connected', () => {
+  const presence = new Presence();
+  const a = presence.connect('Jaguar Veloz 27', undefined, '', 'fuego');
+  const b = presence.connect('Lobo Feliz 30', a.group);
+  const seen = () => presence.beat(b.token, null).people.map((p) => p.skin).sort();
+  assert.deepEqual(seen(), ['clasica', 'fuego']);
+  presence.beat(a.token, null, 'hielo');
+  presence.beat(a.token, null);
+  assert.deepEqual(seen(), ['clasica', 'hielo']);
+  for (const bad of ['otra', 'toString', 7, null]) {
+    assert.throws(() => presence.beat(a.token, null, bad));
+    assert.throws(() => presence.connect('Jaguar Veloz 27', undefined, '', bad));
+  }
+});

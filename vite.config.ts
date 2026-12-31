@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { accountHandler, memoryStore } from './server/accounts.ts';
 import { platform } from './server/platform.ts';
 import { sessionHandler } from './server/sessions.ts';
 
@@ -11,7 +12,11 @@ const social = (): Plugin => ({
     // Vite keeps the rest of the connections for itself.
     httpServer?.on('upgrade', upgrade);
     httpServer?.on('close', close);
-    const sessions = sessionHandler({ env: loadEnv(config.mode, config.root, 'GAME_MENU_') });
+    const env = loadEnv(config.mode, config.root, 'GAME_MENU_');
+    const sessions = sessionHandler({ env });
+    // Without a backend, the accounts made here last until this server restarts.
+    const accounts = accountHandler({ env, store: memoryStore() });
+    middlewares.use((req, res, next) => { if (req.url?.startsWith('/api/account/')) void accounts(req, res); else next(); });
     middlewares.use('/api/session', (req, res) => void sessions.handle(req, res));
     middlewares.use((req, res, next) => { if (req.url?.startsWith('/api/')) void handle(req, res); else next(); });
   },
@@ -22,5 +27,7 @@ export default defineConfig({
   plugins: [react(), social()],
   // npm sets it from package.json.
   define: { __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '') },
+  // The menu, and the page of the games that live here.
+  build: { rolldownOptions: { input: ['index.html', 'jugar/index.html'] } },
   server: { host: true, port: 5194, strictPort: true },
 });

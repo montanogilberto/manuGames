@@ -1,11 +1,14 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { GAMES, TAGS, type Game, type Mode, type Tag } from './games.ts';
+import { cleanCode } from '../shared/account.ts';
 import { cleanGroup } from '../shared/friends.ts';
+import { useAccount } from './account.ts';
 import { useFriends } from './friends.ts';
 import { FriendsPage } from './FriendsPage.tsx';
 import { FriendsRow, Stage } from './HomePage.tsx';
 import { lobby, useLobby } from './lobby.ts';
-import { LobbyPage, MenuChat, Notices } from './LobbyPage.tsx';
+import { Avatar, LobbyPage, MenuChat, Notices } from './LobbyPage.tsx';
+import { ProfilePage } from './ProfilePage.tsx';
 import { useVoice, voice, type VoiceStatus } from './voice.ts';
 import { VoiceBar } from './VoiceControl.tsx';
 import { useRoute, useLive, useSavedList, type Status } from './hooks.ts';
@@ -44,6 +47,9 @@ export function App() {
   const [opening, setOpening] = useState<string | null>(null);
   const live = useLive(GAMES);
   const friends = useFriends();
+  const account = useAccount({ nick: friends.nick, skin: friends.skin, favorites, recent }, (p) => { friends.setSkin(p.skin); setFavorites(p.favorites); setRecent(p.recent); });
+  const { on: connected, nick, rename } = friends;
+  useEffect(() => { if (account.nick && !connected && nick !== account.nick) rename(account.nick); }, [account.nick, connected, nick, rename]);
   useEffect(() => voice.follow(friends.session, friends.group), [friends.session, friends.group]);
   useEffect(() => lobby.follow(friends.session), [friends.session]);
   // With a game open the person is playing, not away.
@@ -78,7 +84,7 @@ export function App() {
   };
 
   /** Link to a game. The first click wins; the rest are ignored while the game loads. When connected, it opens in its own tab. */
-  const launch = (game: Game, path = '/', key = game.id + path) => ({
+  const launch = (game: Game, path = game.start ?? '/', key = game.id + path) => ({
     href: game.url + path,
     'aria-busy': opening === key,
     'data-off': opening !== null || undefined,
@@ -257,10 +263,23 @@ export function App() {
     </>
   );
 
+  const profilePage = () => {
+    const starred = popular.filter((g) => favorites.includes(g.id));
+    // Games where the character itself can be dressed.
+    const dressing = GAMES.flatMap((g) => g.modes.filter((m) => m.id === 'skins').map((m) => modeTile(g, m, `${g.name}: ${m.text}`)));
+    return (
+      <ProfilePage friends={friends} account={account} given={route.startsWith('cuenta/') ? cleanCode(route.slice(7)) : ''}>
+        {dressing.length > 0 && section('Skins de los juegos', <div className="tiles">{dressing}</div>, 'Se crean y se guardan dentro de cada juego.')}
+        {recentGames.length > 0 && section('Jugado recientemente', <div className="games">{recentGames.map(gameCard)}</div>)}
+        {section('Favoritos', starred.length ? <div className="games">{starred.map(gameCard)}</div> : <p className="note flat">Toca la estrella de un juego para guardarlo aquí.</p>)}
+      </ProfilePage>
+    );
+  };
+
   const selected = route.startsWith('juego/') ? GAMES.find((g) => g.id === route.slice(6)) : undefined;
   const invited = route.startsWith('grupo/') ? cleanGroup(route.slice(6)) : '';
   const onFriends = route === 'amigos' || invited !== '';
-  const page = query.trim() ? results() : selected ? gamePage(selected) : route === 'favoritos' ? favoritesPage() : route === 'sala' ? <LobbyPage friends={friends} join={(id) => void join(id)} /> : route === 'chat' ? <><h1>Chat</h1><MenuChat friends={friends} /></> : onFriends ? <FriendsPage friends={friends} invited={invited} last={recent[0]} join={joinButton} /> : home();
+  const page = query.trim() ? results() : selected ? gamePage(selected) : route === 'favoritos' ? favoritesPage() : route === 'perfil' || route.startsWith('cuenta/') ? profilePage() : route === 'sala' ? <LobbyPage friends={friends} join={(id) => void join(id)} /> : route === 'chat' ? <><h1>Chat</h1><MenuChat friends={friends} /></> : onFriends ? <FriendsPage friends={friends} invited={invited} last={recent[0]} join={joinButton} /> : home();
   const at = (here: boolean) => (here ? 'page' : undefined);
 
   return (
@@ -269,6 +288,7 @@ export function App() {
         <a className="brand" href="#/" onClick={() => setQuery('')}><img src="/icon.svg" alt="" /><span>manuGames</span></a>
         <label className="search"><Icon name="search" /><input id="search" type="search" placeholder="Buscar juegos o mundos" aria-label="Buscar" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
         {total !== null && <span className="status up total" title="Personas jugando en todos los juegos">{total} en línea</span>}
+        <a className="me" href="#/perfil" aria-label="Perfil" aria-current={at(route === 'perfil')} onClick={() => setQuery('')}><Avatar nick={friends.nick} skin={friends.skin} /><span>Perfil</span></a>
       </header>
       <nav aria-label="Principal" onClick={() => setQuery('')}>
         <a href="#/" aria-current={at(route === '')}><Icon name="home" /><span>Inicio</span></a>

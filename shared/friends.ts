@@ -1,8 +1,9 @@
 /** What the menu and its server say to each other about who is connected. */
 import type { Privacy } from './lobby.ts';
+import type { SkinId } from './skins.ts';
 
 export interface Room { game: string; /** Only its owner sees it; anyone else gets it by joining, once the server has checked there is a seat. */ code: string | null; /** Whether there is a seat. */ open: boolean; players: number; max: number; /** Relative, so a wrong clock on the device does not matter. */ closesInMs: number }
-export interface Person { id: string; nick: string; me: boolean; /** Game opened from the menu. */ game: string | null; room: Room | null }
+export interface Person { id: string; nick: string; skin: SkinId; me: boolean; /** Game opened from the menu. */ game: string | null; room: Room | null }
 export interface Group { group: string; nick: string; /** Tells a registered game who is playing, without giving it the session. */ ticket: string; privacy: Privacy; people: Person[] }
 export interface Connected extends Group { token: string }
 export type FriendsError = 'BAD_REQUEST' | 'GROUP_INVALID' | 'GROUP_FULL' | 'SERVER_BUSY' | 'RATE_LIMITED' | 'GONE' | 'NOT_FOUND';

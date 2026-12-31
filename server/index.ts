@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
+import { accountHandler } from './accounts.ts';
 import { platform } from './platform.ts';
 import { sessionHandler } from './sessions.ts';
 
@@ -11,16 +12,18 @@ const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.j
 const trustProxy = process.env.TRUST_PROXY === '1';
 const social = platform({ trustProxy });
 const sessions = sessionHandler({ trustProxy });
+const accounts = accountHandler({ trustProxy });
 
 const server = createServer(async (req, res) => {
   const refuse = (status: number) => { res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(); };
   const path = (req.url ?? '/').split('?')[0]!;
   if (path === '/health') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"status":"ok"}'); return; }
   if (path === '/api/session') return sessions.handle(req, res);
+  if (path.startsWith('/api/account/')) return accounts(req, res);
   if (path.startsWith('/api/')) return social.handle(req, res);
   if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(405);
   try {
-    const file = join(DIST, decodeURIComponent(path === '/' ? '/index.html' : path));
+    const file = join(DIST, decodeURIComponent(path.endsWith('/') ? `${path}index.html` : path));
     if (!file.startsWith(DIST + sep)) return refuse(404);
     const info = await stat(file);
     if (!info.isFile()) return refuse(404);

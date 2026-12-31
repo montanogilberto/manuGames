@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CATALOG } from '../shared/catalog.ts';
 import type { Privacy } from '../shared/lobby.ts';
 import { isGroup, isNick, randomNick, type Connected, type FriendsError, type Group, type Person } from '../shared/friends.ts';
+import { isSkin, PLAIN, type SkinId } from '../shared/skins.ts';
 
 const BEAT = 10_000;
 /** How often to look whether the game's tab was closed. */
@@ -43,6 +44,7 @@ export async function post<T>(action: string, token: string, body: object = {}, 
 
 /** The nickname and group are remembered on the device; the session only lasts as long as this tab. */
 const KEY = 'manugames.friends';
+const SKIN = 'manugames.skin';
 const TOKEN = 'manugames.friends.token';
 const read = (store: () => Storage, key: string): string => { try { return store().getItem(key) ?? ''; } catch { return ''; } };
 const write = (store: () => Storage, key: string, value: string) => { try { if (value) store().setItem(key, value); else store().removeItem(key); } catch { /* not saved */ } };
@@ -57,6 +59,8 @@ function remembered(): { nick: string; group: string } {
   }
 }
 
+const savedSkin = (): SkinId => { const skin = read(local, SKIN); return isSkin(skin) ? skin : PLAIN; };
+
 export type Doing = 'connect' | 'leave' | 'open' | 'close';
 
 /** Who is connected in the player's group. Nobody is connected until they ask for it. */
@@ -68,6 +72,9 @@ export function useFriends() {
   const [key, setKey] = useState(token.current);
   const [nick, setNick] = useState(saved.nick);
   const [group, setGroup] = useState(saved.group);
+  const [skin, setSkin] = useState(savedSkin);
+  /** The latest choice, also for requests that were prepared before it. */
+  const look = useRef(skin);
   /** null until the first answer arrives. */
   const [people, setPeople] = useState<Person[] | null>(null);
   const [privacy, setPrivacy] = useState<Privacy>('private');
@@ -79,6 +86,9 @@ export function useFriends() {
   const beating = useRef(false);
   /** Answers to questions asked before the last action are out of date. */
   const turn = useRef(0);
+
+  // The nickname stays the same on the next visit, also without having connected.
+  useEffect(() => write(local, KEY, JSON.stringify({ nick, group })), [nick, group]);
 
   const show = useCallback((g: Group) => {
     setPeople(g.people); setNick(g.nick); setGroup(g.group); setPrivacy(g.privacy); ticket.current = g.ticket; setLost(false);
@@ -99,8 +109,9 @@ export function useFriends() {
     if (!token.current || beating.current) return;
     beating.current = true;
     const mine = turn.current;
+    const sent = look.current;
     try {
-      const g = await post<Group>('beat', token.current, { game: game.current?.id ?? null });
+      const g = await post<Group>('beat', token.current, { game: game.current?.id ?? null, skin: sent });
       if (mine === turn.current) show(g);
     } catch (e) {
       if (mine !== turn.current) return;
@@ -108,11 +119,12 @@ export function useFriends() {
       // The server restarted, or the device slept for a while: come back as the same person.
       const { nick: sameNick, group: sameGroup } = remembered();
       try {
-        const c = await post<Connected>('connect', '', { nick: sameNick, ...(sameGroup && { group: sameGroup }) });
+        const c = await post<Connected>('connect', '', { nick: sameNick, skin: look.current, ...(sameGroup && { group: sameGroup }) });
         if (mine === turn.current) enter(c); else void post('leave', c.token).catch(() => {});
       } catch { if (mine === turn.current) setLost(true); }
     } finally {
       beating.current = false;
+      if (sent !== look.current) void beat(); // changed while asking
     }
   }, [enter, show]);
 
@@ -148,12 +160,16 @@ export function useFriends() {
   };
 
   return {
-    on, session: key, nick, group, privacy, people, lost, doing, error,
+    on, session: key, nick, skin, group, privacy, people, lost, doing, error,
     /** Asks for the list now, without waiting for the next turn. */
     refresh: beat,
     clearError: () => setError(''),
-    shuffle: () => setNick(randomNick()),
-    connect: (code: string) => run('connect', async () => enter(await post<Connected>('connect', token.current, { nick, ...(code && { group: code }) }))),
+    shuffle: (): string => { const next = randomNick(); setNick(next); return next; },
+    /** Only while not connected: the group already knows this person by another. */
+    rename: setNick,
+    /** Seen at once here; the others see it when the server answers. */
+    setSkin: (id: SkinId) => { look.current = id; setSkin(id); write(local, SKIN, id); void beat(); },
+    connect: (code: string) => run('connect', async () => enter(await post<Connected>('connect', token.current, { nick, skin: look.current, ...(code && { group: code }) }))),
     leave: () => run('leave', async () => { await post('leave', token.current); game.current = null; exit(); }),
     openRoom: (id: string, code: string, who: Privacy) => run('open', async () => show(await post<Group>('open', token.current, { game: id, code, privacy: who }))),
     closeRoom: () => run('close', async () => show(await post<Group>('close', token.current))),

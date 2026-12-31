@@ -9,6 +9,14 @@ import superCampaign from './assets/super-campaign.jpg';
 import superMap from './assets/super-map.jpg';
 import superTraining from './assets/super-training.jpg';
 import superCover from './assets/supergmo-cover.jpg';
+import bloquesCover from './assets/arcade/bloques.jpg';
+import damasCover from './assets/arcade/damas.jpg';
+import golCover from './assets/arcade/gol.jpg';
+import kartCover from './assets/arcade/kart-costa.jpg';
+import kartDesierto from './assets/arcade/kart-desierto.jpg';
+import kartNieve from './assets/arcade/kart-nieve.jpg';
+import loteriaCover from './assets/arcade/loteria.jpg';
+import memoramaCover from './assets/arcade/memorama.jpg';
 import alien from './assets/worlds/alien.jpg';
 import beach from './assets/worlds/beach.jpg';
 import city from './assets/worlds/city.jpg';
@@ -20,13 +28,16 @@ import snow from './assets/worlds/snow.jpg';
 import space from './assets/worlds/space.jpg';
 import volcano from './assets/worlds/volcano.jpg';
 
-export type Tag = 'solo' | 'online' | 'pelea' | 'aventura';
+export type Tag = 'solo' | 'online' | 'pelea' | 'aventura' | 'carreras' | 'deportes' | 'mesa';
 
 export const TAGS: Record<Tag, string> = {
   solo: 'Para jugar solo',
   online: 'Con amigos',
   aventura: 'Aventura',
   pelea: 'Pelea',
+  carreras: 'Carreras',
+  deportes: 'Deportes',
+  mesa: 'Mesa y puzzle',
 };
 
 export interface Mode {
@@ -49,6 +60,10 @@ export interface Game {
   cover: string;
   /** Where the game lives, without a trailing slash. */
   url: string;
+  /** Path that opens the game, when it is not '/'. */
+  start?: string;
+  /** It lives in this same site (see src/arcade): its rooms are known without pasting their code. */
+  here?: boolean;
   /** Path that enters a private room directly. With it, friends can join each other from the menu. */
   room?: (code: string) => string;
   modes: Mode[];
@@ -56,6 +71,9 @@ export interface Game {
 }
 
 const address = (configured: string | undefined, published: string) => (configured || published).replace(/\/+$/, '');
+
+/** The games that live in this site share one page. */
+const here = (id: string) => ({ url: `${location.origin}/jugar`, start: `/#${id}`, here: true, room: (code: string) => `/#${id}/${code}` });
 
 /** To add a game, add an entry here. Everything else on the page is built from this list. */
 export const GAMES: Game[] = [
@@ -124,5 +142,61 @@ export const GAMES: Game[] = [
     url: address(import.meta.env.VITE_QUINTOASALTO_URL, 'https://rivalsgmo.azurewebsites.net'),
     room: (code) => `/#sala=${code}`,
     modes: [],
+  },
+  {
+    id: 'kartgmo',
+    name: 'kartGMO',
+    tagline: 'Carreras 3D con turbo, trampas y trompos',
+    about: 'Derrapa para salir con turbo, junta objetos y cruza la meta antes que nadie en tres pistas. La computadora completa la parrilla si faltan corredores.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['carreras', 'online', 'solo'],
+    cover: kartCover,
+    ...here('kartgmo'),
+    modes: [
+      { id: 'costa', name: 'Pista Costa', text: 'Curvas amplias entre palmeras.', image: kartCover, path: '/#kartgmo:costa' },
+      { id: 'desierto', name: 'Pista Desierto', text: 'La más larga.', image: kartDesierto, path: '/#kartgmo:desierto' },
+      { id: 'nieve', name: 'Pista Nieve', text: 'Angosta y llena de vueltas.', image: kartNieve, path: '/#kartgmo:nieve' },
+    ],
+  },
+  {
+    id: 'golgmo',
+    name: 'golGMO',
+    tagline: 'Futbol arcade de partidos cortos',
+    about: 'Partidos de dos minutos en cancha chica, con porteros y gol de oro. Juega contra tus amigos o en el mismo equipo contra la computadora.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['deportes', 'online', 'solo'],
+    cover: golCover,
+    ...here('golgmo'),
+    modes: [],
+  },
+  {
+    id: 'bloquesgmo',
+    name: 'bloquesGMO',
+    tagline: 'Acomoda piezas y completa líneas',
+    about: 'Todos reciben las mismas piezas al mismo tiempo. Completa filas y columnas, sube de nivel y supera tu récord o el de tus amigos.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['mesa', 'solo', 'online'],
+    cover: bloquesCover,
+    ...here('bloquesgmo'),
+    modes: [],
+  },
+  {
+    id: 'mesagmo',
+    name: 'mesaGMO',
+    tagline: 'Lotería, memorama y damas',
+    about: 'Los juegos de mesa de siempre, cada quien desde su teléfono. Si falta gente, juega la computadora.',
+    players: '1 a 8 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['mesa', 'online', 'solo'],
+    cover: loteriaCover,
+    ...here('mesagmo'),
+    modes: [
+      { id: 'loteria', name: 'Lotería', text: 'Marca tu tabla y grita ¡Lotería!', image: loteriaCover, path: '/#mesagmo:loteria' },
+      { id: 'memorama', name: 'Memorama', text: 'Encuentra los pares antes que los demás.', image: memoramaCover, path: '/#mesagmo:memorama' },
+      { id: 'damas', name: 'Damas', text: 'Uno contra uno, por turnos.', image: damasCover, path: '/#mesagmo:damas' },
+    ],
   },
 ];

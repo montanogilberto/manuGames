@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PHRASES, type Channel, type LobbyPerson, type PhraseId, type Privacy } from '../shared/lobby.ts';
+import { PLAIN, SKINS, type SkinId } from '../shared/skins.ts';
 import type { Friends } from './friends.ts';
 import { GAMES } from './games.ts';
 import { Icon } from './Icon.tsx';
@@ -16,10 +17,15 @@ const FACES: Record<string, string> = {
   Jaguar: '🐆', Halcón: '🦅', Lobo: '🐺', Tigre: '🐯', Zorro: '🦊', Delfín: '🐬', Búho: '🦉', Colibrí: '🐦', Axolote: '🦎', Quetzal: '🦜', Coyote: '🐕', Puma: '🐈',
   Tucán: '🦜', Mapache: '🦝', Tortuga: '🐢', Iguana: '🦎', Cangrejo: '🦀', Pulpo: '🐙', Venado: '🦌', Armadillo: '🦔',
 };
-/** Avatar made from the nickname: its animal, on a color of its own. */
-export function Avatar({ nick, state }: { nick: string; state?: LobbyPerson['state'] }) {
+/** Avatar made from the nickname: its animal, on a color of its own or dressed with a skin. */
+export function Avatar({ nick, skin = PLAIN, state }: { nick: string; skin?: SkinId; state?: LobbyPerson['state'] }) {
   const hue = [...nick].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 360, 7);
-  return <span className="avatar" data-state={state} style={{ background: `hsl(${hue} 45% 34%)` }} aria-hidden="true">{FACES[nick.split(' ')[0]!] ?? nick[0]}</span>;
+  const { paint, extra } = SKINS[skin] ?? SKINS[PLAIN];
+  return (
+    <span className="avatar" data-state={state} style={{ background: paint || `hsl(${hue} 45% 34%)` }} aria-hidden="true">
+      {FACES[nick.split(' ')[0]!] ?? nick[0]}{extra && <i>{extra}</i>}
+    </span>
+  );
 }
 
 function PersonCard({ person: p, join, canInvite }: { person: LobbyPerson; join: (host: string) => void; canInvite: boolean }) {
@@ -29,7 +35,7 @@ function PersonCard({ person: p, join, canInvite }: { person: LobbyPerson; join:
   const mine = doing !== null && target === p.id;
   return (
     <li>
-      <Avatar nick={p.nick} state={p.state} />
+      <Avatar nick={p.nick} skin={p.skin} state={p.state} />
       <div>
         <strong>{p.nick}{p.me ? ' (tú)' : p.mate ? ' · tu grupo' : ''}</strong>
         <span>{STATE[p.state]}{game && ` · ${game.name}`}{p.place && ` · ${p.place}`}</span>
@@ -66,7 +72,7 @@ function Chat() {
         {shown.length === 0 && <li className="note flat">Nadie ha dicho nada todavía. Saluda con una frase.</li>}
         {shown.map((l) => (
           <li key={l.n} data-me={l.me || undefined}>
-            <Avatar nick={l.nick} />
+            <Avatar nick={l.nick} skin={l.skin} />
             <div><span>{l.me ? 'Tú' : l.nick} · {new Date(l.at).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })}</span><strong>{PHRASES[l.phrase]}</strong></div>
           </li>
         ))}
@@ -101,7 +107,7 @@ export function MenuChat({ friends }: { friends: Friends }) {
   }
   return (
     <div className="panel chat">
-      <div className="row"><Avatar nick={friends.nick} /><strong className="nick">{friends.nick}</strong></div>
+      <div className="row"><Avatar nick={friends.nick} skin={friends.skin} /><strong className="nick">{friends.nick}</strong></div>
       <p>Saluda y ponte de acuerdo para jugar.</p>
       <p className="note flat">Al entrar, todos en la sala ven tu apodo y el juego que abras desde aquí.</p>
       {link === 'on' && <p className="status up">{count === 1 ? '1 persona en la sala' : `${count} personas en la sala`}</p>}
@@ -122,7 +128,7 @@ export function LobbyPage({ friends, join }: { friends: Friends; join: (host: st
       <>
         <h1>Sala</h1>
         <div className="panel">
-          <div className="row"><Avatar nick={friends.nick} /><strong className="nick">{friends.nick}</strong></div>
+          <div className="row"><Avatar nick={friends.nick} skin={friends.skin} /><strong className="nick">{friends.nick}</strong></div>
           <p>Encuentra con quién jugar: mira quién está conectado, en qué juego anda y únete a su partida.</p>
           <p className="note flat">Al entrar, todos en la sala ven tu apodo y el juego que abras desde aquí. A tus partidas solo entra quien tú decidas.</p>
           {link === 'on' && <p className="status up">{count === 1 ? '1 persona en la sala' : `${count} personas en la sala`}</p>}

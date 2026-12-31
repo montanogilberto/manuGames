@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CATALOG, isGame } from '../shared/catalog.ts';
 import { isPrivacy, type Privacy } from '../shared/lobby.ts';
 import { isGroup, isNick, newGroup, randomNick, ROOM_CODE, type Connected, type FriendsError, type Group } from '../shared/friends.ts';
+import { isSkin, PLAIN, type SkinId } from '../shared/skins.ts';
 import { SIGNAL_BATCH, type VoiceNews, type VoiceServer, type VoiceSignal } from '../shared/voice.ts';
 import { voiceServersFrom, voiceSignalOf } from './voice.ts';
 
@@ -27,7 +28,7 @@ const MINUTE = 60_000;
 
 interface MatchRoom { game: string; /** null = nobody else can enter now. */ code: string | null; until: number; players: number; max: number;
   /** Id of the match in its game; null when its owner pasted the code by hand. */ session: string | null; /** People sent here, for a room whose game does not count them. */ sent: Set<string> }
-export interface Member { id: string; token: string; ticket: string; nick: string; group: string; game: string | null; until: number; privacy: Privacy; room: MatchRoom | null;
+export interface Member { id: string; token: string; ticket: string; nick: string; skin: SkinId; group: string; game: string | null; until: number; privacy: Privacy; room: MatchRoom | null;
   /** Match in which a game says this person is. */ place: { session: string; game: string; name: string | null; until: number } | null;
   /** null = not in the voice chat. */ voice: { session: string; muted: boolean } | null; version: number; signals: { n: number; from: string; signal: VoiceSignal }[]; waiting: Set<() => void> }
 
@@ -76,13 +77,13 @@ export class Presence {
       nick: me.nick,
       ticket: me.ticket,
       privacy: me.privacy,
-      people: this.inGroup(me.group).map((m) => ({ id: m.id, nick: m.nick, me: m === me, game: this.gameOf(m), room: m.room && this.mayEnter(me, m) ? { game: m.room.game, code: m === me ? m.room.code : null, open: this.hasSeat(me, m.room), players: m.room.players, max: m.room.max, closesInMs: m.room.until - now } : null })),
+      people: this.inGroup(me.group).map((m) => ({ id: m.id, nick: m.nick, skin: m.skin, me: m === me, game: this.gameOf(m), room: m.room && this.mayEnter(me, m) ? { game: m.room.game, code: m === me ? m.room.code : null, open: this.hasSeat(me, m.room), players: m.room.players, max: m.room.max, closesInMs: m.room.until - now } : null })),
     };
   }
 
   /** Without a group, a new one is made. `previous` is the session this one replaces. */
-  connect(nick: unknown, group: unknown, previous = ''): Connected {
-    if (!isNick(nick)) throw new Refusal('BAD_REQUEST');
+  connect(nick: unknown, group: unknown, previous = '', skin: unknown = PLAIN): Connected {
+    if (!isNick(nick) || !isSkin(skin)) throw new Refusal('BAD_REQUEST');
     if (group !== undefined && !isGroup(group)) throw new Refusal('GROUP_INVALID');
     this.sweep();
     const code = group ?? newGroup();
@@ -92,16 +93,17 @@ export class Presence {
     this.drop(this.members.get(previous));
     let own: string = nick;
     while (others.some((m) => m.nick === own)) own = randomNick();
-    const member: Member = { id: randomUUID(), token: randomBytes(32).toString('base64url'), ticket: randomBytes(18).toString('base64url'), nick: own, group: code, game: null, until: this.now() + SILENCE, privacy: 'private', room: null, place: null, voice: null, version: 0, signals: [], waiting: new Set() };
+    const member: Member = { id: randomUUID(), token: randomBytes(32).toString('base64url'), ticket: randomBytes(18).toString('base64url'), nick: own, skin, group: code, game: null, until: this.now() + SILENCE, privacy: 'private', room: null, place: null, voice: null, version: 0, signals: [], waiting: new Set() };
     this.members.set(member.token, member);
     return { token: member.token, ...this.view(member) };
   }
 
-  /** "I'm still here", and the game that was opened from the menu. */
-  beat(token: string, game: unknown): Group {
+  /** "I'm still here", the game that was opened from the menu, and the look of the avatar. */
+  beat(token: string, game: unknown, skin?: unknown): Group {
     const member = this.find(token);
-    if (game !== null && !isGame(game)) throw new Refusal('BAD_REQUEST');
+    if ((game !== null && !isGame(game)) || (skin !== undefined && !isSkin(skin))) throw new Refusal('BAD_REQUEST');
     member.game = game;
+    member.skin = skin ?? member.skin;
     member.until = this.now() + SILENCE;
     return this.view(member);
   }
@@ -300,8 +302,8 @@ export function presenceHandler({ trustProxy = false, connectsPerMinute = 30, en
       const body = await readBody(req, action === 'signal' ? MAX_SIGNAL_BODY : MAX_BODY);
       const token = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
       switch (action) {
-        case 'connect': connects.check(address(req)); return reply(201, presence.connect(body.nick, body.group, token));
-        case 'beat': return reply(200, presence.beat(token, body.game));
+        case 'connect': connects.check(address(req)); return reply(201, presence.connect(body.nick, body.group, token, body.skin));
+        case 'beat': return reply(200, presence.beat(token, body.game, body.skin));
         case 'open': return reply(200, presence.openRoom(token, body.game, body.code, body.privacy ?? 'private'));
         case 'close': return reply(200, presence.closeRoom(token));
         case 'away': presence.away(token); return reply(200, {});

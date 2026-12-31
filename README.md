@@ -24,6 +24,24 @@ Agrega una entrada a `GAMES` en [`src/games.ts`](src/games.ts) y su portada en `
 
 Los juegos se abren como página completa porque sus servidores no permiten mostrarse dentro de otra (`X-Frame-Options: DENY`).
 
+## Juegos dentro de manuGames
+
+kartGMO, golGMO, bloquesGMO y mesaGMO (lotería, memorama y damas) viven aquí mismo, en la página `/jugar/`. Se publican junto con el menú y no necesitan otro servidor. El 3D (three.js) solo se descarga al abrir un juego que lo usa.
+
+| Parte | Dónde |
+| --- | --- |
+| Reglas y mensajes que comparten la página y el servidor | [`shared/arcade/`](shared/arcade) |
+| Salas y partidas; el servidor decide todo | [`server/arcade/`](server/arcade) |
+| Pantallas | [`src/arcade/`](src/arcade) |
+
+- Cada juego se abre en una sala con código, enlace y QR. Si faltan personas, juega la computadora; si alguien se desconecta, lo cubre hasta que regrese (20 segundos). Quien ya no alcanza lugar, mira.
+- Las salas avisan solas a **Amigos** y a la **Sala**: no hay que pegar el código, y quién puede unirse se decide ahí. Los apodos salen de las mismas listas.
+- Van por WebSocket en `/api/arcade`. En kartGMO, la página y el servidor usan la misma función `drive`: cada quien ve su kart responder al instante y el servidor corrige.
+- `GET /api/arcade/online` dice cuánta gente hay en cada juego.
+- Límites: 300 salas y 30 partidas 3D a la vez.
+
+Para agregar otro: sus opciones en `SETTINGS` ([`protocol.ts`](shared/arcade/protocol.ts)), un `Kind` en [`kinds.ts`](server/arcade/kinds.ts), su pantalla en `SCREENS` ([`ArcadeApp.tsx`](src/arcade/ArcadeApp.tsx)), y su entrada en `shared/catalog.ts` y `src/games.ts` con `...here('id')`.
+
 ## Jugadores en línea
 
 El menú pregunta cada 30 segundos a `GET /api/online` de cada juego, que responde `{ "players": 3 }` (y permite leerlo desde otro sitio con `Access-Control-Allow-Origin: *`). Cuenta a todos los que tienen el juego en pantalla, en cualquier modo: cada página avisa cada 25 segundos con un identificador al azar y deja de contar al cerrarse u ocultarse. Los juegos se ordenan del más jugado al menos jugado. Si un juego no tiene ese endpoint, el menú muestra solo si el servidor responde.
@@ -48,6 +66,23 @@ Límites conocidos:
 - Con el grupo conectado, los juegos se abren en otra pestaña, porque la del menú mantiene la conexión. En un teléfono el sistema puede pausarla: a los dos minutos y medio la persona sale de la lista, y regresa sola al volver al menú.
 - Si recargas el menú mientras juegas, tu grupo te ve "En el menú".
 
+### Perfil y skins
+
+El avatar de arriba abre **Perfil**: apodo, skin, juegos recientes y favoritos. Sin una cuenta, todo se guarda solo en ese navegador.
+
+La skin cambia el fondo y el adorno del avatar, y la ven los demás en Amigos, la Sala y el chat. Salen de la lista de [`shared/skins.ts`](shared/skins.ts) y el servidor rechaza cualquier otra. Son solo del menú: las de fightGMO se crean dentro del juego.
+
+### Cuentas
+
+Sirven para tener el mismo perfil en otro equipo. Son opcionales y **no guardan datos personales**, porque puede haber menores: ni nombre, correo, teléfono, edad o IP.
+
+- La llave es un código secreto de 16 letras y números, que también se da como QR. Quien lo tiene entra; quien lo pierde no puede recuperar la cuenta.
+- El código no sale de este servidor. El backend solo recibe su huella (SHA-256), con la que nadie puede entrar.
+- Guardan apodo, skin, favoritos y juegos recientes. Los cambios se guardan solos y, si no hay conexión, se reintenta.
+- Borrar la cuenta la elimina de verdad, en todos los equipos.
+- Viven en `smartloans_backend` (`POST /gamePlayers`, tabla `gamePlayers`) y usan `GAME_MENU_BACKEND_URL` y `GAME_MENU_KEY`. Sin esas variables, el sitio publicado avisa que no están disponibles; en `npm run dev` duran hasta reiniciar.
+- Como máximo se crean 500 al día.
+
 ### Sala
 
 Es el punto de encuentro de toda la plataforma, no de un juego. Quien toca **Entrar a la sala** ve a los demás que entraron (hasta 100): avatar, estado (en línea, jugando, ausente), juego y mundo, y si puede unirse. Hay chat con frases para todos o para el grupo, invitaciones y avisos. Quien no entra no aparece ni ve a nadie. El mismo chat está también en **Inicio** y en **Chat**, en el menú; entrar ahí es entrar a la Sala.
@@ -55,7 +90,7 @@ Es el punto de encuentro de toda la plataforma, no de un juego. Quien toca **Ent
 - Usa un WebSocket en `/api/live`. Si se corta, regresa solo; sin conexión, la persona sale a los 20 segundos.
 - Una invitación abre una partida privada solo a esa persona, por 2 minutos.
 - El chat guarda en memoria las últimas 60 frases, por 15 minutos.
-- Frases: [`shared/lobby.ts`](shared/lobby.ts). Amigos permanentes, solicitudes y perfiles necesitan cuentas; todavía no existen.
+- Frases: [`shared/lobby.ts`](shared/lobby.ts). Todavía no hay amigos permanentes ni solicitudes.
 
 ### Contrato para los juegos
 

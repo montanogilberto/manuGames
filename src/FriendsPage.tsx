@@ -4,6 +4,7 @@ import type { Privacy } from '../shared/lobby.ts';
 import type { Friends } from './friends.ts';
 import { GAMES } from './games.ts';
 import { QrCode } from './QrCode.tsx';
+import { Avatar } from './LobbyPage.tsx';
 import { VoiceBubble, VoiceEntry } from './VoiceControl.tsx';
 
 type JoinButton = (id: string, nick: string, open: boolean) => ReactNode;
@@ -33,7 +34,7 @@ export function People({ friends, join }: { friends: Friends; join: JoinButton }
           const game = gameOf(p.game);
           return (
             <li key={p.id}>
-              {room || game ? <img src={(room || game)!.cover} alt="" /> : <span className="face" aria-hidden="true">{p.nick[0]}</span>}
+              {room || game ? <img src={(room || game)!.cover} alt="" /> : <Avatar nick={p.nick} skin={p.skin} />}
               <div>
                 <strong>{p.nick}{p.me && ' (tú)'}</strong>
                 <span>{room ? `Sala abierta en ${room.name}` : game ? `En ${game.name}` : 'En el menú'}</span>
@@ -110,7 +111,8 @@ function Share({ group }: { group: string }) {
 
 function MyRoom({ friends, last }: { friends: Friends; last: string | undefined }) {
   const { doing, error } = friends;
-  const games = GAMES.filter((g) => g.room);
+  // The games of this site open their own rooms here.
+  const games = GAMES.filter((g) => g.room && !g.here);
   const me = friends.people?.find((p) => p.me);
   const [chosen, setChosen] = useState('');
   const [text, setText] = useState('');

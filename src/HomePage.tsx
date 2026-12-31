@@ -10,11 +10,11 @@ const SHOWN = 11;
 
 /** The group as a row of faces. Offline, it is only the player, with the button to connect. */
 export function FriendsRow({ friends, join }: { friends: Friends; join: (id: string, nick: string, open: boolean) => ReactNode }) {
-  const { on, people, lost, nick, group, doing, error } = friends;
+  const { on, people, lost, nick, skin, group, doing, error } = friends;
   if (!on) {
     return (
       <div className="offline">
-        <Avatar nick={nick} />
+        <Avatar nick={nick} skin={skin} />
         <div>
           <strong>{nick} (tú)</strong>
           <p className="note flat">{group ? `Vuelves a tu grupo ${group}.` : 'Se crea un grupo nuevo para ti.'} Solo tu grupo ve tu apodo y el juego que abras desde aquí.</p>
@@ -39,7 +39,7 @@ export function FriendsRow({ friends, join }: { friends: Friends; join: (id: str
           const game = GAMES.find((g) => g.id === (p.room?.game ?? p.game));
           return (
             <li key={p.id}>
-              <Avatar nick={p.nick} state={game ? 'playing' : 'online'} />
+              <Avatar nick={p.nick} skin={p.skin} state={game ? 'playing' : 'online'} />
               <strong>{p.me ? 'Tú' : p.nick}</strong>
               <span>{p.room && game ? `Sala en ${game.name}` : game ? `En ${game.name}` : 'En el menú'}</span>
               <VoiceBubble person={p.id} />

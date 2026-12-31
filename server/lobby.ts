@@ -1,4 +1,5 @@
 import { isPhrase, isPrivacy, type Ask, type Channel, type Line, type LobbyError, type LobbyPerson, type PhraseId, type ToClient } from '../shared/lobby.ts';
+import type { SkinId } from '../shared/skins.ts';
 import { type Member, type Presence } from './presence.ts';
 
 const ROOM_SIZE = 100;
@@ -15,7 +16,7 @@ const INVITE_EVERY = 30_000;
 /** One open page. */
 export interface Wire { send(message: ToClient): void }
 interface Guest { member: Member; wires: Set<Wire>; inside: boolean; away: boolean; aloneSince: number; saidAt: number; last: string }
-interface Said { n: number; channel: Channel; group: string; person: string; nick: string; phrase: PhraseId; at: number }
+interface Said { n: number; channel: Channel; group: string; person: string; nick: string; skin: SkinId; phrase: PhraseId; at: number }
 
 class No extends Error { readonly code: LobbyError; constructor(code: LobbyError) { super(code); this.code = code; } }
 
@@ -90,15 +91,15 @@ export class Lobby {
     for (const w of wires) w.send({ t: 'lines', fresh: true, lines });
   }
   private hears(guest: Guest, s: Said): boolean { return s.channel === 'all' || s.group === guest.member.group; }
-  private line(guest: Guest, s: Said): Line { return { n: s.n, channel: s.channel, person: s.person, nick: s.nick, me: s.person === guest.member.id, phrase: s.phrase, ago: this.now() - s.at }; }
+  private line(guest: Guest, s: Said): Line { return { n: s.n, channel: s.channel, person: s.person, nick: s.nick, skin: s.skin, me: s.person === guest.member.id, phrase: s.phrase, ago: this.now() - s.at }; }
 
   private say(guest: Guest, channel: unknown, phrase: unknown): void {
     if (!guest.inside) throw new No('NOT_INSIDE');
     if ((channel !== 'all' && channel !== 'group') || !isPhrase(phrase)) throw new No('BAD_REQUEST');
     if (this.now() - guest.saidAt < SAY_EVERY) throw new No('SLOW_DOWN');
     guest.saidAt = this.now();
-    const { id, nick, group } = guest.member;
-    const said: Said = { n: ++this.n, channel, group, person: id, nick, phrase, at: this.now() };
+    const { id, nick, skin, group } = guest.member;
+    const said: Said = { n: ++this.n, channel, group, person: id, nick, skin, phrase, at: this.now() };
     this.said = [...this.said, said].slice(-KEPT);
     for (const g of this.inside()) if (this.hears(g, said)) this.tell(g, { t: 'lines', fresh: false, lines: [this.line(g, said)] });
   }
@@ -140,7 +141,7 @@ export class Lobby {
     const game = this.presence.gameOf(m);
     const sees = room && (this.presence.mayEnter(me.member, m) || this.invited(m, me.member));
     return {
-      id: m.id, nick: m.nick, me: g === me, mate: m.group === me.member.group,
+      id: m.id, nick: m.nick, skin: m.skin, me: g === me, mate: m.group === me.member.group,
       state: game ? 'playing' : g.away || g.wires.size === 0 ? 'away' : 'online',
       game, place: m.place?.name ?? null,
       match: sees ? { game: room.game, players: room.players, max: room.max, open: g !== me && this.presence.hasSeat(me.member, room) } : null,

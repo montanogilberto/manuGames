@@ -3,11 +3,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { isGame } from '../shared/catalog.ts';
+import { KINDS } from './arcade/kinds.ts';
+import { Rooms, type Wire as ArcadeWire } from './arcade/rooms.ts';
 import { Lobby, type Wire } from './lobby.ts';
-import { Presence, Refusal, presenceHandler, readBody } from './presence.ts';
+import { Limit, Presence, Refusal, presenceHandler, readBody } from './presence.ts';
 import { voiceServersFrom } from './voice.ts';
 
 const LIVE = '/api/live';
+/** Rooms of the games that live here. */
+const ARCADE = '/api/arcade';
 const MAX_WIRES = 3000;
 const MAX_WIRES_PER_ADDRESS = 60;
 /** To say who it is after connecting. */
@@ -15,6 +19,11 @@ const HELLO_MS = 10_000;
 const PING_MS = 25_000;
 /** Messages per second that a page may send, on average, with some to spare. */
 const TALK = { perSecond: 5, spare: 20 };
+/** Whoever drives sends 20 per second, and a slow network delivers many at once. */
+const PLAY = { perSecond: 45, spare: 200 };
+/** Rooms opened or entered per minute from one address. It also keeps anyone from guessing codes. */
+const ENTERS = 60;
+const FRAME_MS = 8;
 
 const hash = (text: string) => createHash('sha256').update(text).digest();
 
@@ -69,8 +78,52 @@ export function platform({ trustProxy = false, env = process.env }: PlatformOpti
     });
   });
 
+  const rooms = new Rooms(KINDS, presence);
+  const arcade = new WebSocketServer({ noServer: true, maxPayload: 2048 });
+  const enters = new Limit(ENTERS);
+  let frames: ReturnType<typeof setInterval> | null = null;
+  const safely = (work: () => void) => { try { work(); } catch (e) { console.error('[arcade] failed:', (e as Error).message); } };
+  /** Only runs many times per second while someone plays. */
+  const run = () => {
+    if (rooms.busy && !frames) frames = setInterval(() => { safely(() => rooms.tick()); if (!rooms.busy) { clearInterval(frames!); frames = null; } }, FRAME_MS);
+  };
+  arcade.on('connection', (socket: WebSocket, req: IncomingMessage) => {
+    const address = addressOf(req);
+    let credit = PLAY.spare;
+    let at = Date.now();
+    const wire: ArcadeWire = { send: (message) => {
+      // A page that cannot keep up misses snapshots; the next one is complete.
+      if (socket.readyState === socket.OPEN && !(message.t === 'state' && socket.bufferedAmount > 64_000)) socket.send(JSON.stringify(message));
+    } };
+    alive.add(socket);
+    socket.on('pong', () => alive.add(socket));
+    socket.on('error', () => socket.terminate());
+    socket.on('close', () => safely(() => rooms.bye(wire)));
+    socket.on('message', (data, binary) => {
+      const now = Date.now();
+      credit = Math.min(PLAY.spare, credit + ((now - at) / 1000) * PLAY.perSecond) - 1;
+      at = now;
+      if (credit < 0 || binary) { socket.close(4429); return; }
+      let raw: unknown;
+      try { raw = JSON.parse(String(data)); } catch { socket.close(4400); return; }
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { socket.close(4400); return; }
+      const message = raw as Record<string, unknown>;
+      try {
+        if (message.t === 'create' || message.t === 'enter' || message.t === 'back') enters.check(address);
+        rooms.handle(wire, message);
+        run();
+      } catch (e) {
+        if (e instanceof Refusal) { wire.send({ t: 'refused', ask: String(message.t), code: 'RATE_LIMITED' }); return; }
+        console.error('[arcade] failed:', (e as Error).message);
+        socket.close(1011);
+      }
+    });
+  });
+  const sweep = setInterval(() => safely(() => rooms.sweep()), 1000);
+  sweep.unref();
+
   const tick = setInterval(() => { try { lobby.refresh(); } catch (e) { console.error('[lobby] refresh failed:', (e as Error).message); } }, 1000);
-  const ping = setInterval(() => { for (const s of sockets.clients) { if (!alive.delete(s)) s.terminate(); else s.ping(); } }, PING_MS);
+  const ping = setInterval(() => { for (const s of [...sockets.clients, ...arcade.clients]) { if (!alive.delete(s)) s.terminate(); else s.ping(); } }, PING_MS);
   tick.unref(); ping.unref();
 
   const addressOf = (req: IncomingMessage) => (trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim().replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, '$1') : '') || (req.socket.remoteAddress ?? '');
@@ -99,22 +152,29 @@ export function platform({ trustProxy = false, env = process.env }: PlatformOpti
 
   return {
     handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+      if (req.url === '/api/arcade/online') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(rooms.online()));
+        return Promise.resolve();
+      }
       const action = /^\/api\/games\/([a-z]+)$/.exec((req.url ?? '').split('?')[0]!)?.[1];
       return action ? games(req, res, action) : friends(req, res);
     },
-    /** False when the connection is not for the chat room, so that someone else may take it. */
+    /** False when the connection is not for the platform, so that someone else may take it. */
     upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean {
-      if ((req.url ?? '').split('?')[0] !== LIVE) return false;
+      const path = (req.url ?? '').split('?')[0];
+      const target = path === LIVE ? sockets : path === ARCADE ? arcade : null;
+      if (!target) return false;
       const address = addressOf(req);
       const open = wiresOf.get(address) ?? 0;
-      if (sockets.clients.size >= MAX_WIRES || open >= MAX_WIRES_PER_ADDRESS) { socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n'); return true; }
-      sockets.handleUpgrade(req, socket, head, (ws) => {
+      if (target.clients.size >= MAX_WIRES || open >= MAX_WIRES_PER_ADDRESS) { socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n'); return true; }
+      target.handleUpgrade(req, socket, head, (ws) => {
         wiresOf.set(address, (wiresOf.get(address) ?? 0) + 1);
         ws.on('close', () => { const left = wiresOf.get(address)! - 1; if (left > 0) wiresOf.set(address, left); else wiresOf.delete(address); });
-        sockets.emit('connection', ws, req);
+        target.emit('connection', ws, req);
       });
       return true;
     },
-    close(): void { clearInterval(tick); clearInterval(ping); for (const s of sockets.clients) s.terminate(); },
+    close(): void { clearInterval(tick); clearInterval(ping); clearInterval(sweep); if (frames) clearInterval(frames); for (const s of [...sockets.clients, ...arcade.clients]) s.terminate(); },
   };
 }

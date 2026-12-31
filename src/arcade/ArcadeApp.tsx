@@ -1,0 +1,162 @@
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { SETTINGS, type ArcadeId, type RoomView } from '../../shared/arcade/protocol.ts';
+import { Icon } from '../Icon.tsx';
+import { Avatar } from '../LobbyPage.tsx';
+import { QrCode } from '../QrCode.tsx';
+import { net, useNet } from './net.ts';
+import { sound } from './sound.ts';
+
+const SCREENS = {
+  kartgmo: lazy(() => import('./Kart.tsx')),
+  golgmo: lazy(() => import('./Gol.tsx')),
+  bloquesgmo: lazy(() => import('./Bloques.tsx')),
+  mesagmo: lazy(() => import('./Mesa.tsx')),
+};
+const NAMES: Record<ArcadeId, string> = { kartgmo: 'kartGMO', golgmo: 'golGMO', bloquesgmo: 'bloquesGMO', mesagmo: 'mesaGMO' };
+const touch = matchMedia('(pointer: coarse)').matches;
+const HELP: Record<ArcadeId, () => string[]> = {
+  kartgmo: () => touch
+    ? ['El kart acelera solo. Da vuelta con los botones de la izquierda.', 'Mantén Derrapar en una curva y suelta para salir con turbo.', 'Pasa por las cajas y toca el objeto para usarlo.']
+    : ['Flechas o WASD para manejar.', 'Mantén Espacio en una curva para derrapar; al soltar sales con turbo.', 'Pasa por las cajas y usa el objeto con E o Mayús.'],
+  golgmo: () => touch
+    ? ['Muévete con el dedo en la mitad izquierda de la pantalla.', 'Tirar apunta a la portería si la tienes enfrente. Pasar busca a tu equipo.', 'Acércate a un rival para quitarle el balón.']
+    : ['Flechas o WASD para moverte.', 'Espacio para tirar y E para pasar.', 'Acércate a un rival para quitarle el balón.'],
+  bloquesgmo: () => ['Arrastra las piezas al tablero.', 'Las filas y columnas completas desaparecen. Varias a la vez valen mucho más.', 'Todos reciben las mismas piezas. Gana quien haga más puntos.'],
+  mesagmo: () => [],
+};
+const TABLE_HELP: Record<string, string[]> = {
+  loteria: ['Toca en tu tabla las cartas que se vayan cantando.', 'Cuando completes, toca ¡Lotería! antes que los demás.'],
+  memorama: ['En tu turno, voltea dos cartas.', 'Si son par, te las quedas y sigues jugando.'],
+  damas: ['Toca una ficha y luego la casilla a donde va.', 'Capturar es obligatorio. Las damas se mueven toda la diagonal.'],
+};
+
+function Busy({ on, text, children }: { on: boolean; text: string; children: ReactNode }) { return on ? <><span className="spinner" />{text}</> : children; }
+
+/** Games open in their own tab when the menu keeps the person connected; then it is enough to close it. */
+function exit() {
+  net.leave();
+  // The message needs a moment to go out.
+  setTimeout(() => { window.close(); setTimeout(() => { location.href = '/'; }, 100); }, 60);
+}
+
+function TopBar({ game, children }: { game: ArcadeId; children?: ReactNode }) {
+  const [quiet, setQuiet] = useState(sound.quiet());
+  const [leaving, setLeaving] = useState(false);
+  return (
+    <header className="bar">
+      <button className="plain small" type="button" disabled={leaving} aria-busy={leaving} onClick={() => { setLeaving(true); exit(); }}><Busy on={leaving} text="Saliendo…"><Icon name="back" />Salir</Busy></button>
+      <strong>{NAMES[game]}</strong>
+      {children}
+      <button className="plain small" type="button" aria-pressed={!quiet} onClick={() => setQuiet(sound.toggle())}>{quiet ? 'Sin sonido' : 'Con sonido'}</button>
+    </header>
+  );
+}
+
+function Invite({ room }: { room: RoomView }) {
+  const [copied, setCopied] = useState('');
+  const link = `${location.origin}/jugar/#${room.game}/${room.code}`;
+  const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied('Enlace copiado.'); } catch { setCopied('No se pudo copiar. Comparte el código a mano.'); } };
+  return (
+    <section>
+      <h2>Invita a alguien</h2>
+      <div className="panel">
+        <div className="field"><span>Código de la sala</span><strong className="code">{room.code}</strong></div>
+        <QrCode text={link} label={`Código QR para entrar a la sala ${room.code}`} />
+        <div className="row">
+          <a className="plain small" href={`https://wa.me/?text=${encodeURIComponent(`¡Vamos a jugar ${NAMES[room.game]}! Entra a mi sala: ${link}`)}`} target="_blank" rel="noopener noreferrer">WhatsApp</a>
+          <button className="plain small" type="button" onClick={() => void copy()}>Copiar enlace</button>
+        </div>
+        <p className="note flat" role="status">{copied || 'Compártelo solo con personas que conoces.'}</p>
+      </div>
+    </section>
+  );
+}
+
+function Lobby({ room }: { room: RoomView }) {
+  const doing = useNet((s) => s.doing);
+  const error = useNet((s) => s.error);
+  const host = room.players.find((p) => p.me)?.host ?? false;
+  const settings = Object.entries(SETTINGS[room.game]).filter(([, s]) => !s.when || room.options[s.when[0]] === s.when[1]);
+  const watching = room.players.length - room.max;
+  const help = room.game === 'mesagmo' ? TABLE_HELP[room.options.play!]! : HELP[room.game]();
+  return (
+    <main className="waiting">
+      <div className="setup">
+        <section>
+          <h2>Partida</h2>
+          <div className="panel wide">
+            {settings.map(([name, s]) => (
+              <div className="field" key={name} role="group" aria-label={s.label}>
+                <span>{s.label}</span>
+                <div className="chips">{Object.entries(s.values).map(([value, text]) => (
+                  <button type="button" key={value} aria-pressed={room.options[name] === value} disabled={!host || doing !== null} onClick={() => net.setOptions({ ...room.options, [name]: value })}>{text}</button>
+                ))}</div>
+              </div>
+            ))}
+            {error && <p className="problem" role="alert">{error}</p>}
+            {room.missing && <p className="note flat">Falta alguien más. Invita a alguien o deja que juegue la computadora.</p>}
+            {host
+              ? <button className="play" type="button" disabled={doing !== null || room.missing !== null} aria-busy={doing === 'start'} onClick={() => net.start()}><Busy on={doing === 'start'} text="Empezando…"><Icon name="play" filled />Empezar</Busy></button>
+              : <p className="wait" role="status"><span className="spinner" />Esperando a que {room.players.find((p) => p.host)?.nick} empiece…</p>}
+          </div>
+        </section>
+        <section>
+          <h2>Jugadores</h2>
+          <ul className="people">{room.players.map((p, i) => (
+            <li key={p.nick}><Avatar nick={p.nick} state={p.here ? 'online' : 'away'} /><div><strong>{p.nick}{p.me && ' (tú)'}</strong><span>{!p.here ? 'Se cortó su conexión' : i >= room.max ? 'Va a mirar' : p.host ? 'Creó la sala' : 'Listo'}</span></div></li>
+          ))}</ul>
+          {watching > 0 && <p className="note flat">Aquí juegan {room.max} a la vez; los demás miran.</p>}
+        </section>
+        <section><h2>Cómo se juega</h2><ul className="help">{help.map((h) => <li key={h}>{h}</li>)}</ul></section>
+      </div>
+      <Invite room={room} />
+    </main>
+  );
+}
+
+function Results({ room }: { room: RoomView }) {
+  const doing = useNet((s) => s.doing);
+  const error = useNet((s) => s.error);
+  const host = room.players.find((p) => p.me)?.host ?? false;
+  const mine = room.results!.find((r) => r.me);
+  const winners = room.results!.filter((r) => r.place === 1);
+  const draw = winners.length > 1 && winners.length === room.results!.length;
+  const title = draw ? '¡Empate!' : mine?.place === 1 ? '¡Ganaste!' : room.results!.length === 1 ? '¡Buena partida!' : winners.length === 1 ? `Ganó ${winners[0]!.nick}` : 'Terminó la partida';
+  useEffect(() => { if (mine?.place === 1) sound.win(); else sound.good(); }, [mine?.place]);
+  return (
+    <div className="results" role="dialog" aria-label="Resultados">
+      <div className="panel">
+        <h1>{title}</h1>
+        <ol>{room.results!.map((r) => <li key={r.nick} data-me={r.me || undefined}><b>{r.place}</b><span>{r.nick}{r.me && ' (tú)'}</span><em>{r.note}</em></li>)}</ol>
+        {error && <p className="problem" role="alert">{error}</p>}
+        {host ? (
+          <div className="row">
+            <button className="play" type="button" disabled={doing !== null || room.missing !== null} aria-busy={doing === 'start'} onClick={() => net.start()}><Busy on={doing === 'start'} text="Empezando…">Otra partida</Busy></button>
+            <button className="plain" type="button" disabled={doing !== null} aria-busy={doing === 'lobby'} onClick={() => net.lobby()}><Busy on={doing === 'lobby'} text="Abriendo…">Volver a la sala</Busy></button>
+          </div>
+        ) : <p className="wait" role="status"><span className="spinner" />Esperando a que {room.players.find((p) => p.host)?.nick} siga…</p>}
+      </div>
+    </div>
+  );
+}
+
+export function ArcadeApp({ game }: { game: ArcadeId }) {
+  const room = useNet((s) => s.room);
+  const link = useNet((s) => s.link);
+  const error = useNet((s) => s.error);
+  const lost = useNet((s) => s.lost);
+  const ready = useNet((s) => s.view !== null);
+  useEffect(() => { document.title = `${NAMES[game]} · manuGames`; }, [game]);
+  if (lost) return <><TopBar game={game} /><main className="center"><p className="problem" role="alert">{error}</p><button className="play" type="button" onClick={() => net.again()}>Crear una sala nueva</button></main></>;
+  if (!room) return <><TopBar game={game} /><main className="center"><p className="wait" role="status"><span className="spinner" />Preparando tu sala…</p>{error && <p className="problem" role="alert">{error}</p>}</main></>;
+  const Screen = SCREENS[game];
+  const waiting = <main className="center"><p className="wait" role="status"><span className="spinner" />Cargando la partida…</p></main>;
+  return (
+    <>
+      <TopBar game={game}>{room.phase !== 'lobby' && <span className="roomcode">Sala {room.code}</span>}</TopBar>
+      {link === 'cut' && <p className="cut" role="status"><span className="spinner" />Se cortó la conexión. Reconectando…</p>}
+      {room.phase === 'lobby' ? <Lobby room={room} /> : <Suspense fallback={waiting}>{ready ? <Screen key={room.n} /> : waiting}</Suspense>}
+      {room.phase === 'over' && <Results room={room} />}
+    </>
+  );
+}

@@ -9,5 +9,10 @@ export const CATALOG: Record<string, CatalogEntry> = {
   supergmo: { seats: 2, reports: true },
   fightgmo: { seats: 8, reports: false },
   quintoasalto: { seats: 10, reports: false },
+  // These live inside manuGames (see server/arcade).
+  kartgmo: { seats: 6, reports: true },
+  golgmo: { seats: 6, reports: true },
+  bloquesgmo: { seats: 6, reports: true },
+  mesagmo: { seats: 8, reports: true },
 };
 export const isGame = (value: unknown): value is string => typeof value === 'string' && Object.hasOwn(CATALOG, value);
