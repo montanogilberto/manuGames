@@ -5,6 +5,7 @@ import { isPrivacy, type Privacy } from '../shared/lobby.ts';
 import { isGroup, isNick, newGroup, randomNick, ROOM_CODE, type Connected, type FriendsError, type Group } from '../shared/friends.ts';
 import { isSkin, PLAIN, type SkinId } from '../shared/skins.ts';
 import { SIGNAL_BATCH, type VoiceNews, type VoiceServer, type VoiceSignal } from '../shared/voice.ts';
+import type { Coins } from './coins.ts';
 import { voiceServersFrom, voiceSignalOf } from './voice.ts';
 
 /** A menu in a background tab may only speak once a minute, so this allows for a missed turn. */
@@ -279,10 +280,10 @@ export const visitorAddress = (trustProxy: boolean) => (req: IncomingMessage): s
   return forwarded || (req.socket.remoteAddress ?? '');
 };
 
-export interface PresenceOptions { trustProxy?: boolean; connectsPerMinute?: number; /** Shared with the chat room. */ presence?: Presence; /** Settings of voice: VOICE_STUN_URLS, VOICE_TURN_URLS and VOICE_TURN_SECRET. */ env?: Record<string, string | undefined> }
+export interface PresenceOptions { trustProxy?: boolean; connectsPerMinute?: number; /** Shared with the chat room. */ presence?: Presence; /** Knows which skins each person owns. Without it, all are free. */ coins?: Coins; /** Settings of voice: VOICE_STUN_URLS, VOICE_TURN_URLS and VOICE_TURN_SECRET. */ env?: Record<string, string | undefined> }
 
 /** Handles POST /api/friends/*. Codes and tokens travel in the body and headers, never in the address, and are not logged. */
-export function presenceHandler({ trustProxy = false, connectsPerMinute = 30, env = process.env, presence = new Presence(Date.now, voiceServersFrom(env)) }: PresenceOptions = {}) {
+export function presenceHandler({ trustProxy = false, connectsPerMinute = 30, env = process.env, coins, presence = new Presence(Date.now, voiceServersFrom(env)) }: PresenceOptions = {}) {
   // Connecting is limited more: it also keeps anyone from guessing the codes of groups.
   const connects = new Limit(connectsPerMinute);
   const calls = new Limit(600);
@@ -301,9 +302,10 @@ export function presenceHandler({ trustProxy = false, connectsPerMinute = 30, en
       (action === 'signal' || action === 'listen' ? voice : calls).check(address(req));
       const body = await readBody(req, action === 'signal' ? MAX_SIGNAL_BODY : MAX_BODY);
       const token = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
+      const skin = coins ? coins.wears(body.skin, body.wallet) : body.skin;
       switch (action) {
-        case 'connect': connects.check(address(req)); return reply(201, presence.connect(body.nick, body.group, token, body.skin));
-        case 'beat': return reply(200, presence.beat(token, body.game, body.skin));
+        case 'connect': connects.check(address(req)); return reply(201, presence.connect(body.nick, body.group, token, skin));
+        case 'beat': return reply(200, presence.beat(token, body.game, skin));
         case 'open': return reply(200, presence.openRoom(token, body.game, body.code, body.privacy ?? 'private'));
         case 'close': return reply(200, presence.closeRoom(token));
         case 'away': presence.away(token); return reply(200, {});

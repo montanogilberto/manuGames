@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { optionsOf, type ArcadeError, type ArcadeId, type FromArcade, type Options, type RoomView, type ToArcade } from '../../shared/arcade/protocol.ts';
 import { isNick, randomNick } from '../../shared/friends.ts';
+import { coins } from '../coins.ts';
 
 export interface ArcadeState {
   link: 'connecting' | 'on' | 'cut';
@@ -10,6 +11,8 @@ export interface ArcadeState {
   /** What is waiting for an answer; its button shows a spinner. */
   doing: ToArcade['t'] | null;
   error: string;
+  /** GMUs won in this match. */
+  won: number;
   /** There is no room to go back to: the page offers a new one. */
   lost: boolean;
 }
@@ -49,7 +52,7 @@ function savedSeat(): { code: string; key: string } | null {
 
 /** This page's seat in a room. */
 class ArcadeLink {
-  private state: ArcadeState = { link: 'connecting', room: null, view: null, doing: null, error: '', lost: false };
+  private state: ArcadeState = { link: 'connecting', room: null, view: null, doing: null, error: '', won: 0, lost: false };
   private readonly watchers = new Set<() => void>();
   private readonly viewers = new Set<(view: unknown) => void>();
   private socket: WebSocket | null = null;
@@ -112,7 +115,7 @@ class ArcadeLink {
       case 'room': {
         const fresh = m.n !== this.state.room?.n || m.phase === 'lobby';
         this.done();
-        this.set({ link: 'on', room: m, error: '', lost: false, ...(fresh && { view: null }) });
+        this.set({ link: 'on', room: m, error: '', lost: false, ...(fresh && { view: null, won: 0 }) });
         break;
       }
       case 'state':
@@ -121,6 +124,10 @@ class ArcadeLink {
         for (const w of this.viewers) w(m.s);
         // The first one draws the game; after that, only the games that ask for it use React.
         for (const w of this.watchers) w();
+        break;
+      case 'prize':
+        this.set({ won: m.coins });
+        void coins.claim(m.prize);
         break;
       case 'refused':
         this.done();

@@ -3,6 +3,7 @@ import { CATALOG } from '../shared/catalog.ts';
 import type { Privacy } from '../shared/lobby.ts';
 import { isGroup, isNick, randomNick, type Connected, type FriendsError, type Group, type Person } from '../shared/friends.ts';
 import { isSkin, PLAIN, type SkinId } from '../shared/skins.ts';
+import { coins, owns, useCoins } from './coins.ts';
 
 const BEAT = 10_000;
 /** How often to look whether the game's tab was closed. */
@@ -72,9 +73,12 @@ export function useFriends() {
   const [key, setKey] = useState(token.current);
   const [nick, setNick] = useState(saved.nick);
   const [group, setGroup] = useState(saved.group);
-  const [skin, setSkin] = useState(savedSkin);
+  const [chosen, setSkin] = useState(savedSkin);
+  const purse = useCoins();
+  /** What others see. Until the balance is known, the choice stands. */
+  const skin = purse.purse === null || owns(purse, chosen) ? chosen : PLAIN;
   /** The latest choice, also for requests that were prepared before it. */
-  const look = useRef(skin);
+  const look = useRef(chosen);
   /** null until the first answer arrives. */
   const [people, setPeople] = useState<Person[] | null>(null);
   const [privacy, setPrivacy] = useState<Privacy>('private');
@@ -111,7 +115,7 @@ export function useFriends() {
     const mine = turn.current;
     const sent = look.current;
     try {
-      const g = await post<Group>('beat', token.current, { game: game.current?.id ?? null, skin: sent });
+      const g = await post<Group>('beat', token.current, { game: game.current?.id ?? null, skin: sent, wallet: coins.wallet() });
       if (mine === turn.current) show(g);
     } catch (e) {
       if (mine !== turn.current) return;
@@ -119,7 +123,7 @@ export function useFriends() {
       // The server restarted, or the device slept for a while: come back as the same person.
       const { nick: sameNick, group: sameGroup } = remembered();
       try {
-        const c = await post<Connected>('connect', '', { nick: sameNick, skin: look.current, ...(sameGroup && { group: sameGroup }) });
+        const c = await post<Connected>('connect', '', { nick: sameNick, skin: look.current, wallet: coins.wallet(), ...(sameGroup && { group: sameGroup }) });
         if (mine === turn.current) enter(c); else void post('leave', c.token).catch(() => {});
       } catch { if (mine === turn.current) setLost(true); }
     } finally {
@@ -160,7 +164,7 @@ export function useFriends() {
   };
 
   return {
-    on, session: key, nick, skin, group, privacy, people, lost, doing, error,
+    on, session: key, nick, skin, /** Kept even when it is not owned here: an account may have it on another device. */ chosen, group, privacy, people, lost, doing, error,
     /** Asks for the list now, without waiting for the next turn. */
     refresh: beat,
     clearError: () => setError(''),
@@ -169,7 +173,7 @@ export function useFriends() {
     rename: setNick,
     /** Seen at once here; the others see it when the server answers. */
     setSkin: (id: SkinId) => { look.current = id; setSkin(id); write(local, SKIN, id); void beat(); },
-    connect: (code: string) => run('connect', async () => enter(await post<Connected>('connect', token.current, { nick, skin: look.current, ...(code && { group: code }) }))),
+    connect: (code: string) => run('connect', async () => enter(await post<Connected>('connect', token.current, { nick, skin: look.current, wallet: coins.wallet(), ...(code && { group: code }) }))),
     leave: () => run('leave', async () => { await post('leave', token.current); game.current = null; exit(); }),
     openRoom: (id: string, code: string, who: Privacy) => run('open', async () => show(await post<Group>('open', token.current, { game: id, code, privacy: who }))),
     closeRoom: () => run('close', async () => show(await post<Group>('close', token.current))),

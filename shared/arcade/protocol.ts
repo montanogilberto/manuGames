@@ -69,4 +69,6 @@ export type FromArcade =
   /** Proves who is in this seat. Only its owner gets it. */
   | { t: 'seat'; code: string; key: string }
   | { t: 'state'; n: number; s: unknown }
+  /** GMUs won in the match that just ended. `prize` is what collects them, once. */
+  | { t: 'prize'; coins: number; prize: string }
   | { t: 'refused'; ask: string; code: ArcadeError };

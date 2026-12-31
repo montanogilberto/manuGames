@@ -3,6 +3,8 @@ import { GAMES, TAGS, type Game, type Mode, type Tag } from './games.ts';
 import { cleanCode } from '../shared/account.ts';
 import { cleanGroup } from '../shared/friends.ts';
 import { useAccount } from './account.ts';
+import { CoinCount } from './CoinCount.tsx';
+import { coins, useCoins } from './coins.ts';
 import { useFriends } from './friends.ts';
 import { FriendsPage } from './FriendsPage.tsx';
 import { FriendsRow, Stage } from './HomePage.tsx';
@@ -47,7 +49,9 @@ export function App() {
   const [opening, setOpening] = useState<string | null>(null);
   const live = useLive(GAMES);
   const friends = useFriends();
-  const account = useAccount({ nick: friends.nick, skin: friends.skin, favorites, recent }, (p) => { friends.setSkin(p.skin); setFavorites(p.favorites); setRecent(p.recent); });
+  const account = useAccount({ nick: friends.nick, skin: friends.chosen, favorites, recent }, (p) => { friends.setSkin(p.skin); setFavorites(p.favorites); setRecent(p.recent); });
+  const { status: coinsStatus } = useCoins();
+  useEffect(() => { void coins.open(); }, []);
   const { on: connected, nick, rename } = friends;
   useEffect(() => { if (account.nick && !connected && nick !== account.nick) rename(account.nick); }, [account.nick, connected, nick, rename]);
   useEffect(() => voice.follow(friends.session, friends.group), [friends.session, friends.group]);
@@ -288,6 +292,7 @@ export function App() {
         <a className="brand" href="#/" onClick={() => setQuery('')}><img src="/icon.svg" alt="" /><span>manuGames</span></a>
         <label className="search"><Icon name="search" /><input id="search" type="search" placeholder="Buscar juegos o mundos" aria-label="Buscar" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
         {total !== null && <span className="status up total" title="Personas jugando en todos los juegos">{total} en línea</span>}
+        {coinsStatus !== 'off' && <a className="wallet" href="#/perfil" title="Tus GMUs" onClick={() => setQuery('')}><CoinCount /></a>}
         <a className="me" href="#/perfil" aria-label="Perfil" aria-current={at(route === 'perfil')} onClick={() => setQuery('')}><Avatar nick={friends.nick} skin={friends.skin} /><span>Perfil</span></a>
       </header>
       <nav aria-label="Principal" onClick={() => setQuery('')}>

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { accountHandler, memoryStore } from './server/accounts.ts';
@@ -8,7 +9,9 @@ import { sessionHandler } from './server/sessions.ts';
 const social = (): Plugin => ({
   name: 'social',
   configureServer({ middlewares, httpServer, config }) {
-    const { handle, upgrade, close } = platform();
+    // Without COINS_SECRET in .env.local, the GMUs won here last until this server restarts.
+    const { COINS_SECRET = randomBytes(32).toString('hex') } = loadEnv(config.mode, config.root, 'COINS_');
+    const { handle, upgrade, close } = platform({ env: { ...process.env, COINS_SECRET } });
     // Vite keeps the rest of the connections for itself.
     httpServer?.on('upgrade', upgrade);
     httpServer?.on('close', close);

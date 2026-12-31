@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { SETTINGS, type ArcadeId, type RoomView } from '../../shared/arcade/protocol.ts';
+import { Prize } from '../CoinCount.tsx';
 import { Icon } from '../Icon.tsx';
 import { Avatar } from '../LobbyPage.tsx';
 import { QrCode } from '../QrCode.tsx';
@@ -118,6 +119,7 @@ function Results({ room }: { room: RoomView }) {
   const doing = useNet((s) => s.doing);
   const error = useNet((s) => s.error);
   const host = room.players.find((p) => p.me)?.host ?? false;
+  const won = useNet((s) => s.won);
   const mine = room.results!.find((r) => r.me);
   const winners = room.results!.filter((r) => r.place === 1);
   const draw = winners.length > 1 && winners.length === room.results!.length;
@@ -128,6 +130,7 @@ function Results({ room }: { room: RoomView }) {
       <div className="panel">
         <h1>{title}</h1>
         <ol>{room.results!.map((r) => <li key={r.nick} data-me={r.me || undefined}><b>{r.place}</b><span>{r.nick}{r.me && ' (tú)'}</span><em>{r.note}</em></li>)}</ol>
+        {won > 0 && <Prize won={won} />}
         {error && <p className="problem" role="alert">{error}</p>}
         {host ? (
           <div className="row">

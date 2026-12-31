@@ -16,7 +16,7 @@ npm run dev
 
 Abre http://localhost:5194. `npm run build` revisa tipos y deja el sitio en `dist/`; `npm start` lo sirve junto con la lista de amigos en http://localhost:5195 (`PORT` cambia el puerto). `npm test` prueba el servidor.
 
-El menú abre los juegos publicados. Para abrir los de tu computadora, copia `.env.example` a `.env.local`.
+El menú abre los juegos publicados. Para abrir los de tu computadora, copia `.env.example` a `.env.local` y cambia las direcciones: superGMO usa `http://localhost:5174`, Quinto Asalto `http://localhost:5180` y fightGMO `http://localhost:5184`.
 
 ## Agregar un juego
 
@@ -71,6 +71,21 @@ Límites conocidos:
 El avatar de arriba abre **Perfil**: apodo, skin, juegos recientes y favoritos. Sin una cuenta, todo se guarda solo en ese navegador.
 
 La skin cambia el fondo y el adorno del avatar, y la ven los demás en Amigos, la Sala y el chat. Salen de la lista de [`shared/skins.ts`](shared/skins.ts) y el servidor rechaza cualquier otra. Son solo del menú: las de fightGMO se crean dentro del juego.
+
+### GMUs
+
+Son las monedas de manuGames. Se ganan jugando y solo sirven para desbloquear skins del perfil: **no se compran, no se venden, no se regalan ni valen dinero**.
+
+- Terminar una partida de los juegos que viven aquí da 10; ganarle a alguien (también a la computadora), 30. Solo a quien sigue conectado e hizo algo en la partida. superGMO, fightGMO y Quinto Asalto todavía no dan.
+- Los premios están en [`shared/coins.ts`](shared/coins.ts) y los precios en [`shared/skins.ts`](shared/skins.ts). La skin Clásica es gratis.
+- El saldo y las skins desbloqueadas se guardan en el navegador, firmados por el servidor ([`server/coins.ts`](server/coins.ts)): no se pueden editar. Quien pide una skin que no tiene se ve con la Clásica.
+- Límites conocidos: se pierden al borrar los datos del navegador y no pasan a otro equipo, ni con una cuenta. Restaurar una copia vieja del saldo solo deshace lo comprado después. Si el servidor se reinicia, se pierden los premios que faltaba guardar.
+
+| Variable | Para qué |
+| --- | --- |
+| `COINS_SECRET` | Firma los saldos; 32 caracteres o más, nunca en el código. Sin ella no hay GMUs y todas las skins son gratis. **Si cambia, todos empiezan de cero** |
+
+En `npm run dev`, sin esa variable en `.env.local`, los saldos duran hasta reiniciar.
 
 ### Cuentas
 

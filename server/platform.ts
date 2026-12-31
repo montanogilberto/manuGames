@@ -5,6 +5,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { isGame } from '../shared/catalog.ts';
 import { KINDS } from './arcade/kinds.ts';
 import { Rooms, type Wire as ArcadeWire } from './arcade/rooms.ts';
+import { Coins, coinsHandler } from './coins.ts';
 import { Lobby, type Wire } from './lobby.ts';
 import { Limit, Presence, Refusal, presenceHandler, readBody } from './presence.ts';
 import { voiceServersFrom } from './voice.ts';
@@ -45,7 +46,9 @@ export interface PlatformOptions { trustProxy?: boolean; env?: Record<string, st
 export function platform({ trustProxy = false, env = process.env }: PlatformOptions = {}) {
   const presence = new Presence(Date.now, voiceServersFrom(env));
   const lobby = new Lobby(presence);
-  const friends = presenceHandler({ trustProxy, env, presence });
+  const coins = new Coins(env.COINS_SECRET?.trim());
+  const purse = coinsHandler(coins, { trustProxy });
+  const friends = presenceHandler({ trustProxy, env, presence, coins });
   const gameOf = gameKeysFrom(env);
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   const alive = new WeakSet<WebSocket>();
@@ -78,7 +81,7 @@ export function platform({ trustProxy = false, env = process.env }: PlatformOpti
     });
   });
 
-  const rooms = new Rooms(KINDS, presence);
+  const rooms = new Rooms(KINDS, presence, Date.now, coins);
   const arcade = new WebSocketServer({ noServer: true, maxPayload: 2048 });
   const enters = new Limit(ENTERS);
   let frames: ReturnType<typeof setInterval> | null = null;
@@ -157,6 +160,7 @@ export function platform({ trustProxy = false, env = process.env }: PlatformOpti
         res.end(JSON.stringify(rooms.online()));
         return Promise.resolve();
       }
+      if (req.url?.startsWith('/api/coins/')) return purse(req, res);
       const action = /^\/api\/games\/([a-z]+)$/.exec((req.url ?? '').split('?')[0]!)?.[1];
       return action ? games(req, res, action) : friends(req, res);
     },

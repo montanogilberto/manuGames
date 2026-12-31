@@ -2,6 +2,7 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { isArcade, optionsOf, type ArcadeError, type ArcadeId, type FromArcade, type Options, type Result, type RoomView } from '../../shared/arcade/protocol.ts';
 import { isNick, randomNick, ROOM_CODE } from '../../shared/friends.ts';
 import { CATALOG } from '../../shared/catalog.ts';
+import { prizeFor, type Coins } from '../coins.ts';
 import type { Presence } from '../presence.ts';
 
 /** Without a connection for this long, the seat is empty. A reload or a short cut fits. */
@@ -44,7 +45,7 @@ export interface Kind {
   create(nicks: string[], people: number, options: Options): Match;
 }
 
-interface Seat { key: string; nick: string; ticket: string; wire: Wire | null; goneAt: number; /** Seat in the match, or -1. */ at: number; covered: boolean; last: string }
+interface Seat { key: string; nick: string; ticket: string; wire: Wire | null; goneAt: number; /** Seat in the match, or -1. */ at: number; covered: boolean; /** Did something in this match: only then there is a prize. */ played: boolean; last: string }
 interface Room { id: string; code: string; game: ArcadeId; kind: Kind; options: Options; seats: Seat[]; match: Match | null; names: string[]; phase: RoomView['phase']; n: number; at: number; steps: number; reportedAt: number; usedAt: number; told: string }
 
 class No extends Error { readonly code: ArcadeError; constructor(code: ArcadeError) { super(code); this.code = code; } }
@@ -56,7 +57,8 @@ export class Rooms {
   private readonly kinds: Record<ArcadeId, Kind>;
   private readonly presence: Presence;
   private readonly now: () => number;
-  constructor(kinds: Record<ArcadeId, Kind>, presence: Presence, now: () => number = Date.now) { this.kinds = kinds; this.presence = presence; this.now = now; }
+  private readonly coins: Coins | null;
+  constructor(kinds: Record<ArcadeId, Kind>, presence: Presence, now: () => number = Date.now, coins: Coins | null = null) { this.kinds = kinds; this.presence = presence; this.now = now; this.coins = coins; }
 
   /** Someone is playing, so `tick` must be called often. */
   get busy(): boolean { return [...this.rooms.values()].some((r) => r.phase === 'playing'); }
@@ -78,6 +80,7 @@ export class Rooms {
       switch (raw.t) {
         case 'do': {
           if (room.phase !== 'playing' || seat.at < 0 || !raw.a || typeof raw.a !== 'object') return;
+          seat.played = true;
           room.match!.act(seat.at, raw.a as Record<string, unknown>);
           if (room.kind.every === 1) this.show(room);
           this.finish(room);
@@ -123,7 +126,7 @@ export class Rooms {
   private sit(wire: Wire, room: Room, raw: Record<string, unknown>): void {
     let nick = isNick(raw.nick) ? raw.nick : randomNick();
     while (room.seats.some((s) => s.nick === nick)) nick = randomNick();
-    const seat: Seat = { key: randomBytes(24).toString('base64url'), nick, ticket: typeof raw.ticket === 'string' && /^[\w-]{24}$/.test(raw.ticket) ? raw.ticket : '', wire, goneAt: 0, at: -1, covered: false, last: '' };
+    const seat: Seat = { key: randomBytes(24).toString('base64url'), nick, ticket: typeof raw.ticket === 'string' && /^[\w-]{24}$/.test(raw.ticket) ? raw.ticket : '', wire, goneAt: 0, at: -1, covered: false, played: false, last: '' };
     room.seats.push(seat);
     this.places.set(wire, { room, seat });
     wire.send({ t: 'seat', code: room.code, key: seat.key });
@@ -179,7 +182,7 @@ export class Rooms {
     const seats = room.kind.seats(room.options, playing.length);
     if (seats < room.kind.min) throw new No('PLAYERS');
     if (room.kind.every > 1 && [...this.rooms.values()].filter((r) => r.phase === 'playing' && r.kind.every > 1).length >= MAX_FAST) throw new No('SERVER_BUSY');
-    for (const s of room.seats) { s.at = playing.indexOf(s); s.covered = false; s.last = ''; }
+    for (const s of room.seats) { s.at = playing.indexOf(s); s.covered = false; s.played = false; s.last = ''; }
     room.names = playing.map((s) => s.nick);
     while (room.names.length < seats) { const nick = `${randomNick().split(' ').slice(0, 2).join(' ')} 🤖`; if (!room.names.includes(nick)) room.names.push(nick); }
     room.match = room.kind.create(room.names, playing.length, room.options);
@@ -225,6 +228,13 @@ export class Rooms {
     room.phase = 'over';
     room.usedAt = this.now();
     this.tell(room);
+    const results = room.match!.results()!;
+    for (const s of room.seats) {
+      if (!s.wire || s.at < 0 || !s.played) continue;
+      const won = prizeFor(results, s.at);
+      const prize = this.coins?.prize(won);
+      if (prize) s.wire.send({ t: 'prize', coins: won, prize });
+    }
   }
 
   /** Sends each person the match as they may see it. */
