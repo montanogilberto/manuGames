@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { optionsOf, type ArcadeError, type ArcadeId, type FromArcade, type Options, type RoomView, type ToArcade } from '../../shared/arcade/protocol.ts';
+import { optionsOf, type ArcadeError, type ArcadeId, type FromArcade, type Mate, type Options, type RoomView, type ToArcade } from '../../shared/arcade/protocol.ts';
 import { isNick, randomNick } from '../../shared/friends.ts';
 import { coins } from '../coins.ts';
 
@@ -8,6 +8,10 @@ export interface ArcadeState {
   room: RoomView | null;
   /** The match as this person sees it. Fast games read it from `onView`, without going through React. */
   view: unknown;
+  /** People of the group who can be invited; null when the menu does not have this person connected. */
+  mates: Mate[] | null;
+  /** Who is being invited right now. */
+  inviting: string;
   /** What is waiting for an answer; its button shows a spinner. */
   doing: ToArcade['t'] | null;
   error: string;
@@ -29,6 +33,8 @@ const MESSAGES: Record<ArcadeError, string> = {
   NOT_HOST: 'Solo quien creó la sala puede hacer eso.',
   PLAYERS: 'Falta alguien más para empezar.',
   ELSEWHERE: 'Tu lugar se abrió en otra pestaña.',
+  NOT_HERE: 'Esa persona ya no está conectada.',
+  SLOW_DOWN: 'Espera un momento antes de invitar otra vez.',
 };
 
 const store = {
@@ -53,7 +59,7 @@ function savedSeat(): { code: string; key: string } | null {
 
 /** This page's seat in a room. */
 class ArcadeLink {
-  private state: ArcadeState = { link: 'connecting', room: null, view: null, doing: null, error: '', won: 0, lost: false };
+  private state: ArcadeState = { link: 'connecting', room: null, view: null, mates: null, inviting: '', doing: null, error: '', won: 0, lost: false };
   private readonly watchers = new Set<() => void>();
   private readonly viewers = new Set<(view: unknown) => void>();
   private socket: WebSocket | null = null;
@@ -129,6 +135,11 @@ class ArcadeLink {
         this.show();
         break;
       }
+      case 'mates':
+        this.set({ mates: m.mates });
+        // The answer to an invitation is the list with that person already invited.
+        if (this.state.doing === 'invite' && m.mates?.some((p) => p.id === this.state.inviting && p.invited)) this.done();
+        break;
       case 'state':
         if (this.state.room?.n !== m.n) return;
         this.state = { ...this.state, view: m.s };
@@ -147,7 +158,7 @@ class ArcadeLink {
         this.set({ error: MESSAGES[m.code] });
     }
   }
-  private done(): void { if (this.limit) clearTimeout(this.limit); this.limit = null; if (this.state.doing) this.set({ doing: null }); }
+  private done(): void { if (this.limit) clearTimeout(this.limit); this.limit = null; if (this.state.doing) this.set({ doing: null, inviting: '' }); }
   private ask(message: ToArcade): void {
     if (this.state.doing) return;
     if (!this.send(message)) { this.set({ error: 'No hay conexión con el servidor. Intenta otra vez.' }); return; }
@@ -158,6 +169,7 @@ class ArcadeLink {
   setOptions(options: Options): void { this.ask({ t: 'options', options }); }
   /** With a stage of the campaign, or with the options of the room. */
   start(stage?: number): void { this.ask({ t: 'start', ...(stage !== undefined && { stage }) }); }
+  invite(to: string): void { if (this.state.doing) return; this.ask({ t: 'invite', to }); if (this.state.doing) this.set({ inviting: to }); }
   lobby(): void { this.ask({ t: 'lobby' }); }
   /** A move in the game. false = there is no connection. */
   act(a: unknown): boolean { return this.send({ t: 'do', a }); }

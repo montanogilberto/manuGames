@@ -37,6 +37,7 @@ kartGMO, golGMO, basketGMO, avionesGMO, pajarosGMO, biciGMO, motoGMO, patinetaGM
 - Cada juego se abre en una sala con código, enlace y QR. Si faltan personas, juega la computadora; si alguien se desconecta, lo cubre hasta que regrese (20 segundos). Quien ya no alcanza lugar, mira.
 - **Jugar** y **Crear sala** abren una sala propia. **Nueva sala**, dentro de ella, la cambia por otra con las mismas opciones.
 - Las salas avisan solas a **Amigos** y a la **Comunidad**: no hay que pegar el código, y quién puede unirse se decide ahí. Los apodos salen de las mismas listas.
+- Quien crea la sala ve ahí mismo a su grupo conectado y lo invita con un toque: el aviso llega al menú, con **Unirse**. El código, el enlace y el QR son para los demás.
 - Van por WebSocket en `/api/arcade`. En kartGMO, la página y el servidor usan la misma función `drive`: cada quien ve su kart responder al instante y el servidor corrige.
 - `GET /api/arcade/online` dice cuánta gente hay en cada juego.
 - Límites: 300 salas y 30 partidas 3D a la vez.

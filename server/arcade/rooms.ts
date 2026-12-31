@@ -5,6 +5,7 @@ import { CATALOG } from '../../shared/catalog.ts';
 import { dayOf, reached, stageOf, type LookId, type Stage } from '../../shared/arcade/progress.ts';
 import { WON } from '../../shared/coins.ts';
 import { prizeFor, type Card, type Coins } from '../coins.ts';
+import type { Lobby } from '../lobby.ts';
 import type { Presence } from '../presence.ts';
 
 /** Without a connection for this long, the seat is empty. A reload or a short cut fits. */
@@ -50,7 +51,7 @@ export interface Kind {
   create(nicks: string[], people: number, options: Options, skill?: number): Match;
 }
 
-interface Seat { key: string; nick: string; ticket: string; wire: Wire | null; goneAt: number; /** Seat in the match, or -1. */ at: number; covered: boolean; /** Did something in this match: only then there is a prize. */ played: boolean; last: string; card: Card | null }
+interface Seat { key: string; nick: string; ticket: string; wire: Wire | null; goneAt: number; /** Seat in the match, or -1. */ at: number; covered: boolean; /** Did something in this match: only then there is a prize. */ played: boolean; last: string; card: Card | null; /** The list of friends it was last sent. */ mates: string }
 interface Room { id: string; code: string; game: ArcadeId; kind: Kind; options: Options; seats: Seat[]; match: Match | null; names: string[]; phase: RoomView['phase']; n: number; at: number; steps: number; reportedAt: number; usedAt: number; told: string; /** Stage being played. */ stage: number | null; looks: LookId[] }
 
 class No extends Error { readonly code: ArcadeError; constructor(code: ArcadeError) { super(code); this.code = code; } }
@@ -63,7 +64,9 @@ export class Rooms {
   private readonly presence: Presence;
   private readonly now: () => number;
   private readonly coins: Coins | null;
-  constructor(kinds: Record<ArcadeId, Kind>, presence: Presence, now: () => number = Date.now, coins: Coins | null = null) { this.kinds = kinds; this.presence = presence; this.now = now; this.coins = coins; }
+  /** Knows the group of each person. */
+  private readonly lobby: Pick<Lobby, 'matesOf' | 'inviteFrom'> | null;
+  constructor(kinds: Record<ArcadeId, Kind>, presence: Presence, now: () => number = Date.now, coins: Coins | null = null, lobby: Pick<Lobby, 'matesOf' | 'inviteFrom'> | null = null) { this.kinds = kinds; this.presence = presence; this.now = now; this.coins = coins; this.lobby = lobby; }
 
   /** Someone is playing, so `tick` must be called often. */
   get busy(): boolean { return [...this.rooms.values()].some((r) => r.phase === 'playing'); }
@@ -93,6 +96,7 @@ export class Rooms {
         }
         case 'leave': this.bye(wire, true); return;
         case 'options': this.hostOnly(room, seat); if (room.phase !== 'playing') { room.options = optionsOf(room.game, raw.options, room.options); this.tell(room); } return;
+        case 'invite': this.hostOnly(room, seat); return this.invite(room, seat, raw.to);
         case 'start': this.hostOnly(room, seat); return this.start(room, raw.stage);
         case 'lobby': this.hostOnly(room, seat); if (room.phase === 'over') { room.phase = 'lobby'; room.match = null; room.stage = null; this.tell(room); } return;
         case 'card': seat.card = this.coins?.card(raw.wallet, room.game) ?? null; this.tell(room); return;
@@ -133,7 +137,7 @@ export class Rooms {
   private sit(wire: Wire, room: Room, raw: Record<string, unknown>): void {
     let nick = isNick(raw.nick) ? raw.nick : randomNick();
     while (room.seats.some((s) => s.nick === nick)) nick = randomNick();
-    const seat: Seat = { key: randomBytes(24).toString('base64url'), nick, ticket: typeof raw.ticket === 'string' && /^[\w-]{24}$/.test(raw.ticket) ? raw.ticket : '', wire, goneAt: 0, at: -1, covered: false, played: false, last: '', card: null };
+    const seat: Seat = { key: randomBytes(24).toString('base64url'), nick, ticket: typeof raw.ticket === 'string' && /^[\w-]{24}$/.test(raw.ticket) ? raw.ticket : '', wire, goneAt: 0, at: -1, covered: false, played: false, last: '', card: null, mates: '' };
     room.seats.push(seat);
     this.places.set(wire, { room, seat });
     wire.send({ t: 'seat', code: room.code, key: seat.key });
@@ -148,6 +152,7 @@ export class Rooms {
     if (seat.wire) { this.places.delete(seat.wire); seat.wire.send({ t: 'refused', ask: 'back', code: 'ELSEWHERE' }); }
     seat.wire = wire;
     seat.last = '';
+    seat.mates = '';
     this.places.set(wire, { room, seat });
     this.cover(room, seat, false);
     room.told = '';
@@ -180,6 +185,26 @@ export class Rooms {
     if (seat.covered === on || seat.at < 0) return;
     seat.covered = on;
     if (room.phase === 'playing') room.match!.cover(seat.at, on);
+  }
+
+  private invite(room: Room, seat: Seat, to: unknown): void {
+    const problem = this.lobby ? this.lobby.inviteFrom(seat.ticket, to) : 'NOT_HERE';
+    if (problem) throw new No(problem === 'SLOW_DOWN' || problem === 'NOT_HERE' ? problem : problem === 'MATCH_FULL' || problem === 'NO_MATCH' ? 'ROOM_FULL' : 'BAD_REQUEST');
+    seat.mates = '';
+    this.tellMates(room);
+  }
+  /** Who can be invited, while people wait. It also changes with what happens in the menu, so it is looked at every second. */
+  private tellMates(room: Room): void {
+    if (room.phase !== 'lobby') return;
+    const host = this.host(room);
+    for (const s of room.seats) {
+      if (!s.wire) continue;
+      const mates = s === host ? this.lobby?.matesOf(s.ticket) ?? null : null;
+      const text = JSON.stringify(mates);
+      if (text === s.mates) continue;
+      s.mates = text;
+      s.wire.send({ t: 'mates', mates });
+    }
   }
 
   /** The stage being played, or null. */
@@ -241,6 +266,7 @@ export class Rooms {
       if (now - room.usedAt > IDLE && room.phase !== 'playing') { this.close(room); continue; }
       if (now - room.reportedAt >= REPORT_EVERY) room.told = '';
       this.tell(room);
+      this.tellMates(room);
     }
   }
   private finish(room: Room): void {
@@ -308,5 +334,6 @@ export class Rooms {
     if (room.phase !== 'playing') for (const s of room.seats) { const nick = s.ticket && nicks[s.ticket]; if (nick && !room.seats.some((o) => o !== s && o.nick === nick)) s.nick = nick; }
     room.told = key();
     for (const s of room.seats) s.wire?.send(this.view(room, s));
+    this.tellMates(room);
   }
 }
