@@ -1,11 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { SETTINGS, type ArcadeId, type RoomView } from '../../shared/arcade/protocol.ts';
+import { lookOf, stageOf } from '../../shared/arcade/progress.ts';
+import { useCoins } from '../coins.ts';
 import { Prize } from '../CoinCount.tsx';
 import { Icon } from '../Icon.tsx';
 import { Avatar } from '../LobbyPage.tsx';
 import { QrCode } from '../QrCode.tsx';
 import { CHOICES, choiceOf, choose, type Choice } from './gfx/quality.ts';
 import { net, useNet } from './net.ts';
+import { NewsList, ProgressPanel } from './Progress.tsx';
 import { sound } from './sound.ts';
 
 const SCREENS = {
@@ -118,10 +121,11 @@ function Lobby({ room, warming }: { room: RoomView; warming: boolean }) {
               : <p className="wait" role="status"><span className="spinner" />Esperando a que {room.players.find((p) => p.host)?.nick} empiece…</p>}
           </div>
         </section>
+        <ProgressPanel game={room.game} host={host} />
         <section>
           <h2>Jugadores</h2>
           <ul className="people">{room.players.map((p, i) => (
-            <li key={p.nick}><Avatar nick={p.nick} state={p.here ? 'online' : 'away'} /><div><strong>{p.nick}{p.me && ' (tú)'}</strong><span>{!p.here ? 'Se cortó su conexión' : i >= room.max ? 'Va a mirar' : p.host ? 'Creó la sala' : 'Listo'}</span></div></li>
+            <li key={p.nick}><Avatar nick={p.nick} state={p.here ? 'online' : 'away'} /><div><strong>{p.nick}{p.me && ' (tú)'}</strong><span>{!p.here ? 'Se cortó su conexión' : i >= room.max ? 'Va a mirar' : p.host ? 'Creó la sala' : 'Listo'}{p.level !== null && ` · Nivel ${p.level}`}</span></div></li>
           ))}</ul>
           {watching > 0 && <p className="note flat">Aquí juegan {room.max} a la vez; los demás miran.</p>}
         </section>
@@ -137,6 +141,9 @@ function Results({ room }: { room: RoomView }) {
   const error = useNet((s) => s.error);
   const host = room.players.find((p) => p.me)?.host ?? false;
   const won = useNet((s) => s.won);
+  const saving = useCoins((s) => s.doing !== null);
+  /** Stage that the button starts. */
+  const next = room.stage === null ? undefined : room.passed ? room.stage + 1 : room.stage;
   const mine = room.results!.find((r) => r.me);
   const winners = room.results!.filter((r) => r.place === 1);
   const draw = winners.length > 1 && winners.length === room.results!.length;
@@ -148,10 +155,11 @@ function Results({ room }: { room: RoomView }) {
         <h1>{title}</h1>
         <ol>{room.results!.map((r) => <li key={r.nick} data-me={r.me || undefined}><b>{r.place}</b><span>{r.nick}{r.me && ' (tú)'}</span><em>{r.note}</em></li>)}</ol>
         {won > 0 && <Prize won={won} />}
+        <NewsList room={room} />
         {error && <p className="problem" role="alert">{error}</p>}
         {host ? (
           <div className="row">
-            <button className="play" type="button" disabled={doing !== null || room.missing !== null} aria-busy={doing === 'start'} onClick={() => net.start()}><Busy on={doing === 'start'} text="Empezando…">Otra partida</Busy></button>
+            <button className="play" type="button" disabled={doing !== null || saving || (next === undefined && room.missing !== null)} aria-busy={doing === 'start'} onClick={() => net.start(next)}><Busy on={doing === 'start'} text="Empezando…">{next === undefined ? 'Otra partida' : room.passed ? `Seguir: ${stageOf(room.game, next).name}` : 'Intentar otra vez'}</Busy></button>
             <button className="plain" type="button" disabled={doing !== null} aria-busy={doing === 'lobby'} onClick={() => net.lobby()}><Busy on={doing === 'lobby'} text="Abriendo…">Volver a la sala</Busy></button>
           </div>
         ) : <p className="wait" role="status"><span className="spinner" />Esperando a que {room.players.find((p) => p.host)?.nick} siga…</p>}
@@ -177,6 +185,12 @@ export function ArcadeApp({ game }: { game: ArcadeId }) {
   const lost = useNet((s) => s.lost);
   const ready = useNet((s) => s.view !== null);
   const [graphics, setGraphics] = useState(choiceOf);
+  // The tables and boards take the color of the look from here; the 3D games ask looks.ts.
+  const look = useCoins((s) => s.purse?.games[game]?.on ?? 'clasico');
+  useEffect(() => {
+    const { style } = document.documentElement;
+    if (look === 'clasico') style.removeProperty('--look'); else style.setProperty('--look', `#${lookOf(look).main.toString(16).padStart(6, '0')}`);
+  }, [look]);
   useEffect(() => { document.title = `${NAMES[game]} · manuGames`; }, [game]);
   // The 3D is got ready while people wait, once they stop changing the settings.
   const place = room?.phase === 'lobby' && SOLID.includes(game) ? room.options.track ?? room.options.map ?? 'field' : null;

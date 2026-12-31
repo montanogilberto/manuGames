@@ -18,7 +18,8 @@ const REPORT_LIFE = 90_000;
 const ROOM_LIFE = 10 * 60_000;
 const GROUP_SIZE = 20;
 const MAX_PEOPLE = 2000;
-const MAX_BODY = 1024;
+/** The wallet travels here too (see coins.ts). */
+const MAX_BODY = 4096;
 /** Descriptions of audio connections are the only long thing anyone sends. */
 const MAX_SIGNAL_BODY = 65_536;
 /** A question about the voice chat waits this long for something to happen. Shorter than the patience of any proxy. */

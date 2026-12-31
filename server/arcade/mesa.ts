@@ -9,7 +9,7 @@ export function shuffle<T>(list: readonly T[], random: () => number): T[] {
   return out;
 }
 /** Places from points: the most first, and ties share a place. */
-export const ranked = (points: number[], note: (seat: number) => string) => points.map((p, seat) => ({ seat, place: 1 + points.filter((o) => o > p).length, note: note(seat) }));
+export const ranked = (points: number[], note: (seat: number) => string, score: (seat: number) => number = (seat) => points[seat]!) => points.map((p, seat) => ({ seat, place: 1 + points.filter((o) => o > p).length, note: note(seat), score: score(seat) }));
 
 const PACE: Record<string, number> = { lento: 6500, normal: 4500, rapido: 3000 };
 /** Time to mark the last card before the match ends without a winner. */
@@ -20,6 +20,8 @@ export class Loteria implements Match {
   private readonly nicks: string[];
   private readonly full: boolean;
   private readonly pace: number;
+  /** How late the computer is: 1 is the usual. */
+  private readonly slow: number;
   private readonly random: () => number;
   private readonly deck: number[];
   private readonly tables: number[][];
@@ -33,8 +35,8 @@ export class Loteria implements Match {
   private next = 2500;
   private winner: LoteriaView['winner'] = null;
   private ended = false;
-  constructor(nicks: string[], people: number, full: boolean, pace: number, random: () => number = Math.random) {
-    this.nicks = nicks; this.full = full; this.pace = pace; this.random = random;
+  constructor(nicks: string[], people: number, full: boolean, pace: number, random: () => number = Math.random, skill = 0.5) {
+    this.slow = 2 - skill * 2; this.nicks = nicks; this.full = full; this.pace = pace; this.random = random;
     const cards = CARDS.map((_, i) => i);
     this.deck = shuffle(cards, random);
     this.tables = nicks.map(() => shuffle(cards, random).slice(0, 16));
@@ -47,7 +49,7 @@ export class Loteria implements Match {
     const card = this.tables[seat]![cell];
     if (card === undefined || !this.deck.slice(0, this.called).includes(card)) return;
     this.marks[seat]![cell] = true;
-    if (this.bots[seat] && winning(this.marks[seat]!, this.full)) this.plan(seat, null, 1200 + this.random() * 2500);
+    if (this.bots[seat] && winning(this.marks[seat]!, this.full)) this.plan(seat, null, 700 + (500 + this.random() * 2500) * this.slow);
   }
   private shout(seat: number): void {
     if (this.time < this.locks[seat]!) return;
@@ -74,7 +76,7 @@ export class Loteria implements Match {
       if (this.called === this.deck.length) { this.ended = true; return; }
       const card = this.deck[this.called++]!;
       this.next = this.time + (this.called === this.deck.length ? LAST : this.pace);
-      this.tables.forEach((table, seat) => { const cell = table.indexOf(card); if (this.bots[seat] && cell >= 0) this.plan(seat, cell, 900 + this.random() * 3000); });
+      this.tables.forEach((table, seat) => { const cell = table.indexOf(card); if (this.bots[seat] && cell >= 0) this.plan(seat, cell, 600 + (300 + this.random() * 3000) * this.slow); });
     }
     const due = this.plans.filter((p) => p.at <= this.time);
     this.plans = this.plans.filter((p) => p.at > this.time);
@@ -89,7 +91,7 @@ export class Loteria implements Match {
   results() {
     if (!this.ended) return null;
     const counts = this.counts();
-    return ranked(counts.map((c, i) => (i === this.winner?.seat ? 99 : c)), (i) => (i === this.winner?.seat ? '¡Lotería!' : `${counts[i]} marcadas`));
+    return ranked(counts.map((c, i) => (i === this.winner?.seat ? 99 : c)), (i) => (i === this.winner?.seat ? '¡Lotería!' : `${counts[i]} marcadas`), (i) => counts[i]!);
   }
 }
 
@@ -99,6 +101,8 @@ const SHOWN = 1400;
 export class Memorama implements Match {
   private readonly nicks: string[];
   private readonly random: () => number;
+  /** Share of the cards that the computer remembers. */
+  private readonly recall: number;
   private readonly cards: number[];
   private readonly taken: (number | null)[];
   private readonly bots: boolean[];
@@ -111,7 +115,8 @@ export class Memorama implements Match {
   private wait = 0;
   private think = 1500;
   private over = false;
-  constructor(nicks: string[], people: number, pairs: number, random: () => number = Math.random) {
+  constructor(nicks: string[], people: number, pairs: number, random: () => number = Math.random, skill = 0.5) {
+    this.recall = 0.25 + skill * 0.6;
     this.nicks = nicks; this.random = random;
     const faces = shuffle(range(FACES.length), random).slice(0, pairs);
     this.cards = shuffle([...faces, ...faces], random);
@@ -123,7 +128,7 @@ export class Memorama implements Match {
   private flip(i: number): void {
     if (this.wait > 0 || this.up.length > 1 || !Number.isInteger(i) || i < 0 || i >= this.cards.length || !this.open(i)) return;
     this.up.push(i);
-    if (this.random() < 0.55) this.memory.add(i);
+    if (this.random() < this.recall) this.memory.add(i);
     this.think = 900;
     if (this.up.length === 2) this.wait = SHOWN;
   }
@@ -199,7 +204,10 @@ export class Damas implements Match {
   private quiet = 0;
   private winner: number | null = null;
   private draw = false;
-  constructor(nicks: string[], people: number, random: () => number = Math.random) { this.nicks = nicks; this.random = random; this.bots = nicks.map((_, i) => i >= people); }
+  /** Moves that the computer looks ahead, and how much it leaves to chance. */
+  private readonly depth: number;
+  private readonly luck: number;
+  constructor(nicks: string[], people: number, random: () => number = Math.random, skill = 0.5) { this.depth = 1 + Math.round(skill * 4); this.luck = 3 + Math.max(0, 0.5 - skill) * 24; this.nicks = nicks; this.random = random; this.bots = nicks.map((_, i) => i >= people); }
 
   private move(m: Move): void {
     const quiet = m.takes === null && isKing(this.board[m.from]!);
@@ -218,7 +226,7 @@ export class Damas implements Match {
     const scored = this.moves.map((m) => {
       const { board, again } = play(this.board, m);
       // A little chance, so that no two matches are the same.
-      return { m, value: (again ? look(board, this.turn, m.to, 3, -Infinity, Infinity) : -look(board, 1 - this.turn, null, 3, -Infinity, Infinity)) + this.random() * 3 };
+      return { m, value: (again ? look(board, this.turn, m.to, this.depth, -Infinity, Infinity) : -look(board, 1 - this.turn, null, this.depth, -Infinity, Infinity)) + this.random() * this.luck };
     });
     return scored.reduce((a, b) => (b.value > a.value ? b : a)).m;
   }
@@ -241,7 +249,7 @@ export class Damas implements Match {
   }
   results() {
     if (!this.over) return null;
-    return [0, 1].map((seat) => ({ seat, place: this.draw || this.winner === seat ? 1 : 2, note: this.draw ? 'Empate' : this.winner === seat ? 'Ganó' : 'Perdió' }));
+    return [0, 1].map((seat) => ({ seat, place: this.draw || this.winner === seat ? 1 : 2, note: this.draw ? 'Empate' : this.winner === seat ? 'Ganó' : 'Perdió', score: 12 - this.board.filter((p) => ownerOf(p) === 1 - seat).length }));
   }
 }
 
@@ -255,5 +263,5 @@ export const mesa: Kind = {
   max: (o) => MAX[o.play!]!,
   seats: (o, people) => (o.bots === 'si' ? Math.max(people, FILL[o.play!]!) : people),
   place: (o) => NAMES[o.play!]!,
-  create: (nicks, people, o) => (o.play === 'damas' ? new Damas(nicks, people) : o.play === 'memorama' ? new Memorama(nicks, people, Number(o.pairs)) : new Loteria(nicks, people, o.win === 'llena', PACE[o.pace!]!)),
+  create: (nicks, people, o, skill) => (o.play === 'damas' ? new Damas(nicks, people, Math.random, skill) : o.play === 'memorama' ? new Memorama(nicks, people, Number(o.pairs), Math.random, skill) : new Loteria(nicks, people, o.win === 'llena', PACE[o.pace!]!, Math.random, skill)),
 };

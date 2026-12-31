@@ -89,7 +89,7 @@ test('over HTTP: connects, limits attempts and rejects big or foreign requests',
     assert.equal((await post('beat', '{"game":"supergmo"}', { Authorization: `Bearer ${token}` })).status, 200);
     assert.equal((await post('beat', '{"game":null}')).status, 401);
     assert.equal((await post('beat', '[')).status, 400);
-    assert.equal((await post('beat', JSON.stringify({ x: 'x'.repeat(2000) }))).status, 400);
+    assert.equal((await post('beat', JSON.stringify({ x: 'x'.repeat(5000) }))).status, 400);
     assert.equal((await post('connect', nick, { 'Content-Type': 'text/plain' })).status, 400);
     assert.equal((await fetch(`${base}beat`)).status, 404);
     await post('connect', nick); await post('connect', nick);

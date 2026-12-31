@@ -1,5 +1,7 @@
 /** What the games that live inside manuGames say to their server, over the WebSocket /api/arcade. Every game shares the rooms. */
 
+import type { LookId } from './progress.ts';
+
 export type ArcadeId = 'kartgmo' | 'golgmo' | 'basketgmo' | 'avionesgmo' | 'pajarosgmo' | 'bloquesgmo' | 'mesagmo';
 
 /** A setting of a room. The first value is the default. */
@@ -63,7 +65,7 @@ export function optionsOf(game: ArcadeId, raw: unknown, base: Options = {}): Opt
   }));
 }
 
-export interface RoomPlayer { nick: string; me: boolean; host: boolean; /** Connected right now. */ here: boolean }
+export interface RoomPlayer { nick: string; me: boolean; host: boolean; /** Connected right now. */ here: boolean; /** In this game; null when it is not known. */ level: number | null }
 /** One line of the final table, already sorted. */
 export interface Result { nick: string; me: boolean; place: number; note: string }
 export interface RoomView {
@@ -72,16 +74,23 @@ export interface RoomView {
   /** Why it cannot start yet, or null. */ missing: 'PLAYERS' | null;
   /** Number of the match in this room: a new one starts from zero. */ n: number;
   results: Result[] | null;
+  /** Stage of the campaign that is being played, or null for a free match. */ stage: number | null;
+  /** At the end of a stage: whether this person passed it. */ passed: boolean | null;
+  /** Look of each seat of the match (see progress.ts). */ looks: LookId[];
 }
 
-export type ArcadeError = 'BAD_REQUEST' | 'NO_ROOM' | 'ROOM_FULL' | 'SERVER_BUSY' | 'RATE_LIMITED' | 'NOT_HOST' | 'PLAYERS' | 'ELSEWHERE';
+export type ArcadeError = 'LOCKED' | 'BAD_REQUEST' | 'NO_ROOM' | 'ROOM_FULL' | 'SERVER_BUSY' | 'RATE_LIMITED' | 'NOT_HOST' | 'PLAYERS' | 'ELSEWHERE';
 export type ToArcade =
   | { t: 'create'; game: ArcadeId; nick: string; ticket: string; options: Options }
   | { t: 'enter'; game: ArcadeId; code: string; nick: string; ticket: string }
   /** Takes back a seat after a reload or a cut. */
   | { t: 'back'; code: string; key: string }
   | { t: 'options'; options: Options }
-  | { t: 'start' | 'lobby' | 'leave' }
+  /** Shows the wallet, to know their level and look. */
+  | { t: 'card'; wallet: string }
+  /** With a stage, it is played instead of the options of the room. */
+  | { t: 'start'; stage?: number }
+  | { t: 'lobby' | 'leave' }
   | { t: 'do'; a: unknown };
 export type FromArcade =
   | RoomView

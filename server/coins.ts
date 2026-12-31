@@ -1,5 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { advance, isLook, levelOf, lookOf, newProgress, ownsLook, type LookId, type News, type Played, type Progress } from '../shared/arcade/progress.ts';
+import { isArcade, type ArcadeId } from '../shared/arcade/protocol.ts';
 import { FINISHED, WON, type CoinsAnswer, type CoinsError, type Purse } from '../shared/coins.ts';
 import { isSkin, PLAIN, SKINS, type SkinId } from '../shared/skins.ts';
 import { Limit, readBody, Refusal, visitorAddress } from './presence.ts';
@@ -7,7 +9,8 @@ import { Limit, readBody, Refusal, visitorAddress } from './presence.ts';
 /** To collect a prize. The page does it at once, or on the next visit if the connection was cut. */
 const PRIZE_LIFE = 60 * 60_000;
 const MAX_PRIZES = 20_000;
-const MAX_BODY = 2048;
+/** A wallet with everything in it takes about half. */
+const MAX_BODY = 4096;
 
 const STATUS: Record<CoinsError, number> = { BAD_REQUEST: 400, BAD_WALLET: 409, PRIZE_GONE: 410, NOT_ENOUGH: 409, OFF: 503, RATE_LIMITED: 429, NOT_FOUND: 404, SERVER_ERROR: 500 };
 export class CoinsRefusal extends Error {
@@ -15,7 +18,9 @@ export class CoinsRefusal extends Error {
   constructor(code: CoinsError) { super(code); this.code = code; }
 }
 
-interface Content { id: string; coins: number; owned: SkinId[] }
+interface Content { id: string; coins: number; owned: SkinId[]; games: Partial<Record<ArcadeId, Progress>> }
+/** What others may see of someone in a game. */
+export interface Card { level: number; look: LookId; /** Stages passed. */ stage: number }
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 
 /** What a seat wins. Playing alone is not winning, and neither is a draw of everyone. */
@@ -32,7 +37,7 @@ export class Coins {
   private readonly secret: string;
   private readonly now: () => number;
   /** `by`: the wallet that collected it. The same one may ask again, in case the answer was lost. */
-  private readonly prizes = new Map<string, { coins: number; until: number; by: string | null }>();
+  private readonly prizes = new Map<string, { coins: number; until: number; by: string | null; played: Played | null }>();
   /** Without a secret there are no coins, and every skin is free. */
   constructor(secret = '', now: () => number = Date.now) {
     // The value is never shown.
@@ -44,7 +49,7 @@ export class Coins {
   private sign(body: string): Buffer { return createHmac('sha256', this.secret).update(body).digest(); }
   private pack(content: Content): Purse {
     const body = Buffer.from(JSON.stringify(content)).toString('base64url');
-    return { wallet: `${body}.${this.sign(body).toString('base64url')}`, coins: content.coins, owned: content.owned };
+    return { wallet: `${body}.${this.sign(body).toString('base64url')}`, coins: content.coins, owned: content.owned, games: content.games };
   }
   private read(wallet: unknown): Content | null {
     if (!this.on || typeof wallet !== 'string') return null;
@@ -52,8 +57,8 @@ export class Coins {
     const given = Buffer.from(signature, 'base64url');
     const real = this.sign(body);
     if (rest.length || given.length !== real.length || !timingSafeEqual(given, real)) return null;
-    const { id, coins, owned } = JSON.parse(Buffer.from(body, 'base64url').toString()) as Content;
-    return { id, coins, owned: owned.filter(isSkin) };
+    const { id, coins, owned, games = {} } = JSON.parse(Buffer.from(body, 'base64url').toString()) as Content;
+    return { id, coins, owned: owned.filter(isSkin), games };
   }
   private need(wallet: unknown): Content {
     if (!this.on) throw new CoinsRefusal('OFF');
@@ -65,17 +70,17 @@ export class Coins {
   /** The wallet of this browser, or a new one when it has none that is valid. */
   open(wallet: unknown): CoinsAnswer {
     if (!this.on) return { on: false };
-    return { on: true, ...this.pack(this.read(wallet) ?? { id: randomBytes(12).toString('base64url'), coins: 0, owned: [] }) };
+    return { on: true, ...this.pack(this.read(wallet) ?? { id: randomBytes(12).toString('base64url'), coins: 0, owned: [], games: {} }) };
   }
 
-  /** A prize for whoever gets this text. null when there is none. */
-  prize(coins: number): string | null {
+  /** A prize for whoever gets this text, with the match that won it. null when there is none. */
+  prize(coins: number, played: Played | null = null): string | null {
     if (!this.on || coins <= 0) return null;
     const now = this.now();
     // In order of arrival: the first ones expire first.
     for (const [id, p] of this.prizes) { if (p.until > now && this.prizes.size < MAX_PRIZES) break; this.prizes.delete(id); }
     const id = randomBytes(18).toString('base64url');
-    this.prizes.set(id, { coins, until: now + PRIZE_LIFE, by: null });
+    this.prizes.set(id, { coins, until: now + PRIZE_LIFE, by: null, played });
     return id;
   }
   claim(wallet: unknown, id: unknown): Purse {
@@ -84,7 +89,10 @@ export class Coins {
     const by = digest(wallet as string);
     if (!prize || prize.until <= this.now() || (prize.by !== null && prize.by !== by)) throw new CoinsRefusal('PRIZE_GONE');
     prize.by = by;
-    return this.pack({ ...content, coins: content.coins + prize.coins });
+    const { played } = prize;
+    if (!played) return this.pack({ ...content, coins: content.coins + prize.coins });
+    const { progress, news }: { progress: Progress; news: News } = advance(content.games[played.game], played);
+    return { ...this.pack({ ...content, coins: content.coins + prize.coins + news.coins, games: { ...content.games, [played.game]: progress } }), news };
   }
   buy(wallet: unknown, skin: unknown): Purse {
     const content = this.need(wallet);
@@ -93,6 +101,24 @@ export class Coins {
     const { price } = SKINS[skin];
     if (content.coins < price) throw new CoinsRefusal('NOT_ENOUGH');
     return this.pack({ ...content, coins: content.coins - price, owned: [...content.owned, skin] });
+  }
+  /** Puts on a look in one game. If it is sold and not owned yet, it is bought first. */
+  look(wallet: unknown, game: unknown, look: unknown): Purse {
+    const content = this.need(wallet);
+    if (!isArcade(game) || !isLook(look)) throw new CoinsRefusal('BAD_REQUEST');
+    const mine = content.games[game] ?? newProgress();
+    if (ownsLook(mine, look)) return this.pack({ ...content, games: { ...content.games, [game]: { ...mine, on: look } } });
+    const { price } = lookOf(look);
+    if (!price) throw new CoinsRefusal('BAD_REQUEST');
+    if (content.coins < price) throw new CoinsRefusal('NOT_ENOUGH');
+    return this.pack({ ...content, coins: content.coins - price, games: { ...content.games, [game]: { ...mine, k: [...mine.k, look], on: look } } });
+  }
+  /** Someone in a game, from their wallet. null when it cannot be read. */
+  card(wallet: unknown, game: ArcadeId): Card | null {
+    const content = this.read(wallet);
+    if (!content) return null;
+    const p = content.games[game] ?? newProgress();
+    return { level: levelOf(p.x).level, look: isLook(p.on) && ownsLook(p, p.on) ? p.on : 'clasico', stage: p.s };
   }
   /** The skin others will see: one that is not owned is replaced by the plain one. What is not a skin passes, to be refused later. */
   wears(skin: unknown, wallet: unknown): unknown {
@@ -113,11 +139,12 @@ export function coinsHandler(coins: Coins, { trustProxy = false, callsPerMinute 
     try {
       if (req.method !== 'POST') throw new CoinsRefusal('NOT_FOUND');
       calls.check(address(req));
-      const { wallet, prize, skin } = await readBody(req, MAX_BODY);
+      const { wallet, prize, skin, game, look } = await readBody(req, MAX_BODY);
       switch ((req.url ?? '').split('?')[0]) {
         case '/api/coins/open': return reply(200, coins.open(wallet));
         case '/api/coins/claim': return reply(200, coins.claim(wallet, prize));
         case '/api/coins/buy': return reply(200, coins.buy(wallet, skin));
+        case '/api/coins/look': return reply(200, coins.look(wallet, game, look));
         default: throw new CoinsRefusal('NOT_FOUND');
       }
     } catch (e) {

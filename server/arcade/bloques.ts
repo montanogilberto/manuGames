@@ -50,7 +50,7 @@ export class Bloques implements Match {
       all: this.players.map((o, i) => ({ nick: this.nicks[i]!, score: o.score, lines: o.lines, grid: o.grid })),
     };
   }
-  results() { return this.over ? ranked(this.players.map((p) => p.score), (i) => `${this.players[i]!.score.toLocaleString('es-MX')} puntos`) : null; }
+  results() { return this.over ? ranked(this.players.map((p) => p.score), (i) => `${this.players[i]!.score.toLocaleString('es-MX')} puntos`, (i) => this.players[i]!.lines) : null; }
 }
 
 export const bloques: Kind = {
