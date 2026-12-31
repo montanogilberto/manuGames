@@ -159,6 +159,15 @@ body:has(.voicebar) main { padding-bottom: 180px; }
 .skins button { display: grid; justify-items: center; gap: 10px; padding: 18px 8px 12px; border-radius: 16px; background: var(--panel); font-weight: 600; }
 .skins button:hover { background: var(--hover); }
 .skins button[aria-pressed='true'] { background: var(--hover); outline: 3px solid #fff; }
+.skins button[data-wanted] { background: var(--hover); outline: 3px solid var(--star); }
+.unlock { margin-top: 16px; }
+.count { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.coin { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 50%; background: var(--star); color: #5c3d00; box-shadow: inset 0 0 0 2px #d99a00; font-size: 13px; font-weight: 800; }
+.balance { font-size: 28px; } .balance .coin { width: 34px; height: 34px; font-size: 19px; }
+.wallet { display: flex; align-items: center; min-height: 44px; white-space: nowrap; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.prize { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; min-height: 44px; }
+.prize strong { display: flex; align-items: center; gap: 8px; font-size: 20px; }
 .skins .avatar { width: 64px; height: 64px; font-size: 34px; }
 
 .lobby { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 36px 24px; align-items: start; }
@@ -184,7 +193,7 @@ body:has(.voicebar) main { padding-bottom: 180px; }
 @media (max-width: 1000px) { .detail { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
 @media (max-width: 760px) {
   .top { padding-inline: 16px; gap: 12px; }
-  .brand { width: auto; } .brand span, .me span:not(.avatar) { display: none; }
+  .brand { width: auto; } .brand span, .total, .me span:not(.avatar) { display: none; }
   .me { padding: 0 3px; }
   main { margin-left: 0; padding: 8px 16px calc(96px + env(safe-area-inset-bottom)); gap: 30px; }
   nav { top: auto; right: 0; width: auto; z-index: 2; flex-direction: row; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: var(--panel); }
