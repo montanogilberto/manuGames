@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { movesFor, play, startBoard, type LoteriaView, type MemoramaView } from '../shared/arcade/mesa.ts';
+import { movesFor, play, startBoard, type DamasView, type LoteriaView, type MemoramaView } from '../shared/arcade/mesa.ts';
 import { drop, fit, flip, follow, hop, onTable, planOf, project, ratioOf, seen, sharpness, depthOf, shownFace, slide, tablaOf, touchArea, type Man } from '../src/arcade/mesaPlan.ts';
 import { Memorama } from './arcade/mesa.ts';
 
 const loteria: LoteriaView = { play: 'loteria', me: 0, nicks: ['a', 'b'], full: false, called: [], table: Array.from({ length: 16 }, (_, i) => i), marks: Array(16).fill(false), counts: [0, 0], lockedMs: 0, winner: null };
 const memorama = (n: number): MemoramaView => ({ play: 'memorama', me: 0, nicks: ['a', 'b'], turn: 0, cards: Array(n).fill(null), taken: Array(n).fill(null), scores: [0, 0], up: [], leftMs: 0, over: false });
-const damas = { play: 'damas', me: 0, nicks: ['a', 'b'], board: startBoard(), turn: 0, moves: [], last: null, leftMs: 0, winner: null, draw: false } as const;
+const damas: DamasView = { play: 'damas', me: 0, nicks: ['a', 'b'], board: startBoard(), turn: 0, moves: [], last: null, leftMs: 0, winner: null, draw: false };
 /** Width of the board on a phone of 375 points, and what each flat cell measured there. */
 const PHONE = 371;
 
