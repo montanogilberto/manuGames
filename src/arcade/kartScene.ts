@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { at, dye, join, picture, plain, tube, varnished } from './gfx/shapes.ts';
+import { CAUSTICS } from './gfx/water.ts';
+import { WHEELS, type Ride } from './kartRide.ts';
 import { contact } from './scene.ts';
 
 export const COLORS = [0xe63b32, 0x2f7de1, 0xf2b81f, 0x20b26b, 0x9a4fd6, 0xff7f2a];
@@ -59,14 +61,60 @@ function reach([upper, fore]: THREE.Mesh[], shoulder: THREE.Vector3, hand: THREE
   for (const [m, a, b] of [[upper!, shoulder, elbow], [fore!, elbow, hand]] as const) { m.position.addVectors(a, b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(UP, to.subVectors(b, a).normalize()); }
 }
 
-export function kartModel(color: number, parts: KartParts) {
+/** Blows that a body remembers. The oldest is forgotten. */
+const DENTS = 5;
+/** Paint that keeps the blows, the dirt and the water. All karts share one program; each has its own numbers. */
+function wornPaint(soil: number) {
+  const worn = { uDent: { value: Array.from({ length: DENTS }, () => new THREE.Vector4()) }, uDirt: { value: 0 }, uWet: { value: 0 }, uSoil: { value: new THREE.Color(soil) } };
+  const m = varnished(0.38, 1, 0.25);
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, worn);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+      uniform vec4 uDent[5]; varying vec3 vBody; varying float vBlow;`).replace('#include <begin_vertex>', `#include <begin_vertex>
+      vBody = position; vBlow = 0.;
+      // The metal goes in where it was hit, uneven, as something that was bent by hand.
+      for (int i = 0; i < 5; i++) { vec4 d = uDent[i]; if (d.w <= 0.) continue; vec3 o = position - d.xyz; float k = exp(-dot(o, o) * 7.); vBlow = max(vBlow, k * d.w);
+        transformed += normalize(vec3(0., .55, 0.) - d.xyz) * d.w * k * (.13 + .05 * sin(position.x * 23. + position.z * 19. + position.y * 31.)); }`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      uniform float uDirt, uWet; uniform vec3 uSoil; varying vec3 vBody; varying float vBlow; float caked;
+      float grain(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); vec4 h = vec4(0., 57., 113., 170.); float n = dot(i, vec3(1., 57., 113.));
+        vec4 a = fract(sin(n + h) * 43758.5453), b = fract(sin(n + 1. + h) * 43758.5453); vec4 x = mix(a, b, f.x); return mix(mix(x.x, x.y, f.y), mix(x.z, x.w, f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      // Thrown by the wheels: more below and behind, in splashes.
+      float specks = grain(vBody * 9.) * .6 + grain(vBody * 23.) * .4; float low = smoothstep(1.5, .3, vBody.y) * .75 + smoothstep(.4, -1.5, vBody.z) * .3;
+      caked = smoothstep(1.02 - uDirt * low * 1.05, 1.2 - uDirt * low * .8, specks + .28) * step(.01, uDirt);
+      diffuseColor.rgb = mix(diffuseColor.rgb, uSoil * (.75 + .5 * specks), caked * .92);
+      // Where it was hit the paint is scratched.
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.33, .34, .36), smoothstep(.45, .9, vBlow * (.5 + grain(vBody * vec3(8., 60., 14.)))) * .75);
+      diffuseColor.rgb *= 1. - uWet * (.12 + .3 * caked);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, .96, caked), .22, uWet * .75);')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= 1. - caked * (1. - uWet * .8) * .95; material.clearcoat *= 1. - smoothstep(.4, .9, vBlow) * .6;');
+  };
+  let next = 0;
+  return {
+    m,
+    set(dirt: number, wet: number): void { worn.uDirt.value = dirt; worn.uWet.value = wet; },
+    /** Where it was hit, seen from the kart: +X its left, +Z its front. `deep` from 0 to 1. */
+    dent(x: number, y: number, z: number, deep: number): void {
+      // Again in the same place: it only gets deeper.
+      const old = worn.uDent.value.find((d) => d.w > 0 && (d.x - x) ** 2 + (d.z - z) ** 2 < 0.16);
+      if (old) { old.w = Math.min(1, Math.max(old.w, deep) + 0.08); return; }
+      worn.uDent.value[next]!.set(x, y, z, deep); next = (next + 1) % DENTS;
+    },
+  };
+}
+
+export function kartModel(color: number, parts: KartParts, soil = 0x8a7a58) {
   const g = new THREE.Group();
   /** Leans and spins apart from its shadow. */
   const body = new THREE.Group();
+  /** Everything that hangs from the springs; the wheels stay on the ground. */
+  const cabin = new THREE.Group();
+  body.add(cabin);
   const main = new THREE.Color(color);
   const deep = main.clone().multiplyScalar(0.45);
   // Car paint: color, and a coat of varnish over it.
-  const paint = varnished(0.38, 1, 0.25);
+  const paint = wornPaint(soil);
   const suit = plain(0.88);
   suit.color.copy(main).lerp(new THREE.Color(0x20242b), 0.55);
   const stripe = (x: number) => (Math.abs(x) < 0.1 ? '#f4f4f0' : main);
@@ -78,8 +126,8 @@ export function kartModel(color: number, parts: KartParts) {
     dye(at(soft(1.72, 0.07, 0.42, 0.03), 0, 1.44, -1.44, -0.16), stripe), ...[-0.87, 0.87].map((x) => dye(at(soft(0.045, 0.3, 0.52, 0.02), x, 1.42, -1.44), deep)),
     dye(at(new THREE.SphereGeometry(0.35, 26, 20), 0, 1.72, -0.24), (x, y) => (Math.abs(x) < 0.07 && y > 1.8 ? '#f4f4f0' : y < 1.5 ? deep : main)),
   ]);
-  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, cast = true) => { const m = new THREE.Mesh(geometry, material); m.castShadow = cast; body.add(m); return m; };
-  add(shell, paint); add(parts.body, parts.dark); add(parts.chrome, parts.metal, false);
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, cast = true) => { const m = new THREE.Mesh(geometry, material); m.castShadow = cast; cabin.add(m); return m; };
+  add(shell, paint.m); add(parts.body, parts.dark); add(parts.chrome, parts.metal, false);
   const chest = add(dye(tube([{ at: [0, 0.55, -0.42], r: 0.05 }, { at: [0, 0.6, -0.42], r: 0.24, f: 0.18 }, { at: [0, 0.95, -0.4], r: 0.27, f: 0.18 }, { at: [0, 1.24, -0.36], r: 0.32, f: 0.17 }, { at: [0, 1.38, -0.32], r: 0.15, f: 0.13 }, { at: [0, 1.5, -0.28], r: 0.1 }], 14), '#ffffff'), suit);
   const face = add(parts.face, parts.visor, false);
   face.position.set(0, 1.72, -0.24);
@@ -95,15 +143,23 @@ export function kartModel(color: number, parts: KartParts) {
     hub.add(roll); body.add(hub);
     return { hub, roll, front: front === 1 };
   });
-  const flames = [-0.32, 0.32].map((x) => { const f = new THREE.Mesh(parts.flame, parts.fire); f.position.set(x, 0.69, -1.8); f.visible = false; f.renderOrder = 6; body.add(f); return f; });
+  const flames = [-0.32, 0.32].map((x) => { const f = new THREE.Mesh(parts.flame, parts.fire); f.position.set(x, 0.69, -1.8); f.visible = false; f.renderOrder = 6; cabin.add(f); return f; });
   g.add(contact(2.7, 4, 0.6), body);
   const [shoulder, hand] = [new THREE.Vector3(), new THREE.Vector3()];
   return {
-    g, body, flames,
-    /** `steer` from -1 (left) to 1, `speed` in meters per second. */
-    pose(steer: number, speed: number, dt: number) {
-      for (const w of wheels) { w.roll.rotation.x += (speed * dt) / 0.435; if (w.front) w.hub.rotation.y = -steer * 0.42; }
-      chest.rotation.z = steer * 0.1;
+    g, body, flames, paint,
+    /** `steer` from -1 (left) to 1, `speed` in meters per second. `stopped`: the wheels at the back are locked by the brake. */
+    pose(steer: number, speed: number, dt: number, ride: Ride, stopped = false) {
+      for (const [i, w] of wheels.entries()) {
+        if (w.front || !stopped) w.roll.rotation.x += (speed * dt) / 0.435;
+        if (w.front) w.hub.rotation.y = -steer * 0.42;
+        w.hub.position.y = 0.435 + ride.wheel[i]!;
+        // With weight on it, a wheel opens a little at the bottom.
+        w.hub.rotation.z = (WHEELS[i]![0] > 0 ? -1 : 1) * (ride.load[i]! - 1) * 0.05;
+      }
+      cabin.position.y = ride.heave; cabin.rotation.x = ride.pitch; cabin.rotation.z = ride.roll;
+      // The driver holds on against the turn and the brakes.
+      chest.rotation.z = steer * 0.1 - ride.roll * 0.6; chest.rotation.x = -ride.pitch * 0.5;
       face.rotation.y = -steer * 0.3;
       for (const pair of arms) {
         const { s } = pair[0]!;
@@ -117,52 +173,30 @@ export function kartModel(color: number, parts: KartParts) {
 }
 export type KartModel = ReturnType<typeof kartModel>;
 
-/** Marks that the tires leave. They live in one buffer, reused in circles, and fade by themselves. */
-export function skids(count: number, time: THREE.IUniform<number>) {
-  const g = new THREE.InstancedBufferGeometry();
-  const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  g.index = plane.index; g.setAttribute('position', plane.getAttribute('position')); g.instanceCount = count;
-  const place = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage);
-  const more = new THREE.InstancedBufferAttribute(new Float32Array(count * 2).fill(-1e6), 2).setUsage(THREE.DynamicDrawUsage);
-  g.setAttribute('aPlace', place); g.setAttribute('aMore', more);
-  const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, uniforms: { uTime: time },
-    vertexShader: 'attribute vec4 aPlace; attribute vec2 aMore; uniform float uTime; varying float vA; varying float vX; void main() { float age = uTime - aMore.x; vA = aMore.y * smoothstep(9., 4., age); vX = position.x * 2.; vec3 p = position * vec3(.34, 1., aPlace.w); float s = sin(aPlace.z), c = cos(aPlace.z); p = vec3(p.x * c + p.z * s + aPlace.x, .018, p.z * c - p.x * s + aPlace.y); gl_Position = vA <= 0. ? vec4(2., 2., 2., 1.) : projectionMatrix * viewMatrix * vec4(p, 1.); }',
-    fragmentShader: 'varying float vA; varying float vX; void main() { gl_FragColor = vec4(vec3(.012), vA * smoothstep(1., .6, abs(vX))); }',
-  }));
-  mesh.frustumCulled = false; mesh.renderOrder = 1;
-  let next = 0;
-  const before = new Map<string, [number, number]>();
-  return {
-    mesh,
-    /** Goes on from where this tire was. `key` names the tire. */
-    draw(key: string, x: number, z: number, dark: number) {
-      const old = before.get(key);
-      if (!old) { before.set(key, [x, z]); return; }
-      const far = Math.hypot(x - old[0], z - old[1]);
-      if (far < 0.35) return;
-      before.set(key, [x, z]);
-      if (far > 4) return;
-      place.setXYZW(next, (x + old[0]) / 2, (z + old[1]) / 2, Math.atan2(x - old[0], z - old[1]), far * 1.06); more.setXY(next, time.value, dark);
-      place.needsUpdate = more.needsUpdate = true;
-      next = (next + 1) % count;
-    },
-    lift(key: string) { before.delete(key); },
-  };
-}
-
-export function boxModel(): THREE.Group {
+/** A box of cut crystal with its prize inside, and the light that it gathers on the road. One is made, and the rest are copies that share it. */
+export function boxModel(time: THREE.IUniform<number> = { value: 0 }): THREE.Group {
   const g = new THREE.Group();
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
   const c = canvas.getContext('2d')!;
   const shade = c.createLinearGradient(0, 0, 256, 256); shade.addColorStop(0, '#ffcf3a'); shade.addColorStop(1, '#f08a12');
-  c.fillStyle = shade; c.fillRect(0, 0, 256, 256); c.strokeStyle = '#fff6d8'; c.lineWidth = 16; c.strokeRect(22, 22, 212, 212);
-  c.fillStyle = '#fffdf2'; c.font = '900 180px "Avenir Next", "Segoe UI", sans-serif'; c.textAlign = 'center'; c.fillText('?', 128, 192);
+  c.fillStyle = shade; c.fillRect(0, 0, 256, 256);
+  c.font = '900 236px "Avenir Next", "Segoe UI", sans-serif'; c.textAlign = 'center'; c.lineWidth = 20; c.lineJoin = 'round'; c.strokeStyle = '#8a3d00'; c.strokeText('?', 128, 212); c.fillStyle = '#fffdf2'; c.fillText('?', 128, 212);
   const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new RoundedBoxGeometry(1.45, 1.45, 1.45, 4, 0.2), picture(map, 0.22, 0.55));
-  m.position.y = 1.3; m.castShadow = true;
-  g.add(m, contact(2.2, 2.2, 0.4));
+  const core = new THREE.Mesh(new RoundedBoxGeometry(1.2, 1.2, 1.2, 3, 0.12), picture(map, 0.22, 0.6));
+  core.castShadow = true;
+  // The corners are cut, and each cut shines on its own.
+  const glass = new THREE.Mesh(new RoundedBoxGeometry(1.62, 1.62, 1.62, 1, 0.3), new THREE.MeshPhysicalMaterial({ color: 0xbfeaff, roughness: 0.04, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03, iridescence: 1, iridescenceIOR: 1.5, transparent: true, opacity: 0.24, depthWrite: false, flatShading: true }));
+  glass.renderOrder = 3;
+  const turning = new THREE.Group();
+  turning.position.y = 1.3; turning.add(core, glass);
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: time },
+    vertexShader: 'varying vec2 vAt; void main() { vAt = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: `uniform float uTime; varying vec2 vAt; ${CAUSTICS} void main() { float r = length(vAt); float c = caustics(mod(vAt * 2.4 + 3.1, 6.28318) - 250., uTime * .6 + 23.); gl_FragColor = vec4((vec3(1., .62, .2) * smoothstep(.9, .2, r) + vec3(.25, .6, 1.) * smoothstep(.3, .9, r)) * c * smoothstep(1., .25, r) * 1.5, 1.); }`,
+  }));
+  pool.position.y = 0.04; pool.renderOrder = 2;
+  g.add(turning, contact(2.2, 2.2, 0.35), pool);
   return g;
 }
 export function trapModel(): THREE.Group {

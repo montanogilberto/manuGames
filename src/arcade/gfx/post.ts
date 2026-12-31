@@ -75,13 +75,27 @@ export function pipeline(renderer: THREE.WebGLRenderer, quality: Quality, grade:
     void main() { gl_FragColor = vec4(texture2D(uBase, vUv).rgb + (at(vec2(-2., 0.)) + at(vec2(2., 0.)) + at(vec2(0., 2.)) + at(vec2(0., -2.)) + 2. * (at(vec2(1., 1.)) + at(vec2(-1., 1.)) + at(vec2(1., -1.)) + at(vec2(-1., -1.)))) / 12. * .85, 1.); }`,
   { uFrom: { value: null }, uBase: { value: null }, uStep: { value: new THREE.Vector2() } });
 
+  // Depth of field. What is inside `keep` is never touched, and does not leak into what is out of focus around it.
+  const FOCUS = /* glsl */`uniform vec3 uFocus;
+    float blurAt(float far) { return uFocus.z * smoothstep(uFocus.y, uFocus.y * 2. + .001, abs(far - uFocus.x)); }
+    vec3 focused(vec3 color, vec2 uv, float far) {
+      float r = blurAt(far); if (r < .0004) return color;
+      float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.28318, n = 1.; vec3 sum = min(color, vec3(24.));
+      for (int i = 0; i < 16; i++) {
+        float a = turn + float(i) * 2.39996; vec2 p = uv + vec2(cos(a) * uSize.y / uSize.x, sin(a)) * sqrt((float(i) + .5) / 16.) * r;
+        float w = smoothstep(0., .6, blurAt(farOf(p)) / r); sum += min(texture2D(uScene, p).rgb, vec3(24.)) * w; n += w;
+      }
+      return sum / n;
+    }`;
   const last = pass(/* glsl */`
     uniform sampler2D uScene, uAo, uAir, uRays, uBloom; uniform highp sampler2D uDepth; uniform vec3 uOn; uniform vec2 uSize; uniform float uTime, uBloomPower, uHeat, uSpeed, uSaturation, uContrast, uFar, uNear; uniform vec3 uRayColor, uDark, uLight;
     float farOf(vec2 uv) { float z = texture2D(uDepth, uv).x; return uNear * uFar / (uFar - z * (uFar - uNear)); }
+    ${FOCUS}
     void main() {
       vec2 uv = vUv; float far = farOf(uv);
       if (uHeat > 0.) uv += vec2(sin(uv.y * 190. + uTime * 7.) + sin(uv.y * 83. - uTime * 4.6 + uv.x * 30.), .6 * sin(uv.x * 120. + uTime * 5.)) * uHeat * smoothstep(35., 190., far) * step(texture2D(uDepth, uv).x, .99999) * .0011;
       vec3 color = texture2D(uScene, uv).rgb;
+      if (uFocus.z > 0.) color = focused(color, uv, far);
       vec2 out2 = uv - vec2(.5, .46);
       if (uSpeed > 0.) { // Going fast, the edges of the view stretch.
         float k = uSpeed * smoothstep(.12, .75, length(out2)) * .05; for (int i = 1; i < 6; i++) color += texture2D(uScene, uv - out2 * k * float(i)).rgb; color /= 6.;
@@ -103,18 +117,21 @@ export function pipeline(renderer: THREE.WebGLRenderer, quality: Quality, grade:
       gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.;
     }`, {
     uScene: { value: scene.texture }, uAo: { value: ao.texture }, uAir: { value: air.texture }, uRays: { value: rays.texture }, uBloom: { value: chain[0]![1].texture }, uDepth: eye.uDepth, uOn: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector2() },
-    uTime: time, uBloomPower: { value: grade.bloom }, uHeat: { value: quality.tier === 'low' ? 0 : grade.heat }, uSpeed: { value: 0 }, uSaturation: { value: grade.saturation }, uContrast: { value: grade.contrast }, uFar: eye.uFar, uNear: eye.uNear,
+    uTime: time, uBloomPower: { value: grade.bloom }, uHeat: { value: quality.tier === 'low' ? 0 : grade.heat }, uSpeed: { value: 0 }, uFocus: { value: new THREE.Vector3() }, uSaturation: { value: grade.saturation }, uContrast: { value: grade.contrast }, uFar: eye.uFar, uNear: eye.uNear,
     uRayColor: { value: new THREE.Vector3(sunColor.r, sunColor.g, sunColor.b).multiplyScalar(grade.rays) }, uDark: { value: new THREE.Vector3(...grade.dark) }, uLight: { value: new THREE.Vector3(...grade.light) },
   }, { toneMapped: true });
 
   const at = new THREE.Vector3();
   let [w, h] = [1, 1];
+  let blurred = 0;
   // Only the ones that this device will use. The last one draws on the screen, which has other colors.
   early(renderer, bake.blank, ...[quality.ao && aoPass, airPass, quality.rays && raysPass, down, up].flatMap((m) => (m ? new THREE.Mesh(TRIANGLE, m) : [])));
   early(renderer, null, new THREE.Mesh(TRIANGLE, last));
   return {
     target: scene, time,
     /** From 0 to 1. */ set speed(v: number) { last.uniforms.uSpeed!.value = v; },
+    /** Depth of field: sharp from `at - keep` to `at + keep` meters from the camera, and fully blurred at twice that. `blur` is a share of the height of the image; 0 turns it off. Never on Bajos. */
+    focus(at: number, keep: number, blur: number) { blurred = quality.tier === 'low' ? 0 : blur; last.uniforms.uFocus!.value.set(at, keep, blurred); },
     size(width: number, height: number, scale: number) {
       [w, h] = [Math.max(2, Math.round(width * scale)), Math.max(2, Math.round(height * scale))];
       scene.setSize(w, h);
@@ -130,6 +147,7 @@ export function pipeline(renderer: THREE.WebGLRenderer, quality: Quality, grade:
       eye.uUnproject.value.copy(camera.projectionMatrixInverse); eye.uProject.value.copy(camera.projectionMatrix); eye.uWorld.value.copy(camera.matrixWorld); eye.uNear.value = camera.near; eye.uFar.value = camera.far;
       const on = last.uniforms.uOn!.value as THREE.Vector3;
       on.set(quality.ao && shed < 2 ? 0.85 : 0, airPass && shed < 1 ? 1 : 0, 0);
+      last.uniforms.uFocus!.value.z = shed < 2 ? blurred : 0;
       if (on.x) fill(renderer, aoPass, ao);
       if (on.y) fill(renderer, airPass!, air);
       // Only with the sun in front.
