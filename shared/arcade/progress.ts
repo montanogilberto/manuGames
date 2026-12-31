@@ -150,6 +150,59 @@ export const LOOPS: Record<ArcadeId, Loop> = {
       { name: 'Memoria de elefante', options: { play: 'memorama', pairs: '15' }, aim: { win: true }, skill: 0.75 },
     ],
   },
+  bicigmo: {
+    unit: ['rival superado', 'rivales superados'], worth: 5, daily: 8, wears: 'tu bici',
+    stages: [
+      { name: 'Primeros pedales', options: { track: 'bahia', laps: '1' }, aim: { place: 4 }, skill: 0.1 },
+      { name: 'Brisa de la bahía', options: { track: 'bahia', laps: '2' }, aim: { place: 3 }, skill: 0.3 },
+      { name: 'Cuesta arriba', options: { track: 'canon', laps: '1' }, aim: { place: 3 }, skill: 0.35 },
+      { name: 'Aire frío', options: { track: 'fiordo', laps: '2' }, aim: { place: 3 }, skill: 0.4 },
+      { name: 'Copa Bahía', options: { track: 'bahia', laps: '2' }, aim: { win: true }, skill: 0.5 },
+      { name: 'Copa Cañón', options: { track: 'canon', laps: '2' }, aim: { win: true }, skill: 0.6 },
+      { name: 'Copa Fiordo', options: { track: 'fiordo', laps: '2' }, aim: { win: true }, skill: 0.65 },
+      { name: 'La gran vuelta', options: { track: 'canon', laps: '3' }, aim: { win: true }, skill: 0.75 },
+    ],
+  },
+  motogmo: {
+    unit: ['pirueta', 'piruetas'], worth: 4, daily: 10, wears: 'tu moto',
+    stages: [
+      { name: 'Primer salto', options: { track: 'canon', laps: '2' }, aim: { score: 1 }, skill: 0.1 },
+      { name: 'Arena y rampas', options: { track: 'bahia', laps: '2' }, aim: { place: 4 }, skill: 0.25 },
+      { name: 'De cabeza', options: { track: 'canon', laps: '2' }, aim: { score: 3 }, skill: 0.3 },
+      { name: 'Hielo en las ruedas', options: { track: 'fiordo', laps: '2' }, aim: { place: 3 }, skill: 0.4 },
+      { name: 'Copa Cañón', options: { track: 'canon', laps: '3' }, aim: { win: true }, skill: 0.5 },
+      { name: 'Acróbata', options: { track: 'bahia', laps: '3' }, aim: { place: 3, score: 6 }, skill: 0.55 },
+      { name: 'Copa Fiordo', options: { track: 'fiordo', laps: '3' }, aim: { win: true }, skill: 0.65 },
+      { name: 'Gran final', options: { track: 'canon', laps: '5' }, aim: { win: true, score: 8 }, skill: 0.75 },
+    ],
+  },
+  patinetagmo: {
+    unit: ['truco', 'trucos'], worth: 1, daily: 45, wears: 'tu patineta',
+    stages: [
+      { name: 'Primeros trucos', options: { park: 'playa', minutes: '1' }, aim: { score: 3 }, skill: 0.1 },
+      { name: 'Tarde de playa', options: { park: 'playa', minutes: '2' }, aim: { score: 10 }, skill: 0.25 },
+      { name: 'Sombra de palmeras', options: { park: 'oasis', minutes: '2' }, aim: { place: 3 }, skill: 0.35 },
+      { name: 'Sobre hielo', options: { park: 'hielo', minutes: '2' }, aim: { place: 3 }, skill: 0.45 },
+      { name: 'Dueño de la playa', options: { park: 'playa', minutes: '2' }, aim: { win: true }, skill: 0.5 },
+      { name: 'Sin parar', options: { park: 'oasis', minutes: '3' }, aim: { score: 25 }, skill: 0.55 },
+      { name: 'Rey del hielo', options: { park: 'hielo', minutes: '3' }, aim: { win: true }, skill: 0.65 },
+      { name: 'Leyenda del parque', options: { park: 'oasis', minutes: '3' }, aim: { win: true, score: 25 }, skill: 0.75 },
+    ],
+  },
+  // Provisional: roboGMO is not in the menu yet (see `soon` in src/games.ts). Its numbers are set when the game is ready.
+  robogmo: {
+    unit: ['punto', 'puntos'], worth: 1, daily: 30, wears: 'tu robot',
+    stages: [
+      { name: 'Encendido', options: { mode: 'oleadas', arena: 'isla' }, aim: { score: 1 }, skill: 0.1 },
+      { name: 'Defensa de la isla', options: { mode: 'oleadas', arena: 'isla' }, aim: { win: true }, skill: 0.2 },
+      { name: 'Entre ruinas', options: { mode: 'todos', arena: 'ruinas' }, aim: { place: 3 }, skill: 0.3 },
+      { name: 'Guardia de hielo', options: { mode: 'oleadas', arena: 'glaciar' }, aim: { win: true }, skill: 0.4 },
+      { name: 'Último en pie', options: { mode: 'todos', arena: 'isla' }, aim: { win: true }, skill: 0.5 },
+      { name: 'Ruinas sitiadas', options: { mode: 'oleadas', arena: 'ruinas' }, aim: { win: true }, skill: 0.6 },
+      { name: 'Duelo helado', options: { mode: 'todos', arena: 'glaciar' }, aim: { win: true }, skill: 0.65 },
+      { name: 'El coloso', options: { mode: 'oleadas', arena: 'ruinas' }, aim: { win: true }, skill: 0.75 },
+    ],
+  },
 };
 
 /** Stage number `n`, from 0. After the campaign comes the league: the same places, harder each time, without an end. */

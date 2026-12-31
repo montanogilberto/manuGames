@@ -24,6 +24,9 @@ Valen para todos los juegos que viven aquí. Las reglas están en [`shared/arcad
 | basketGMO | Soltar el tiro en el punto verde, bloquear y robar | Puntos |
 | avionesGMO | Encadenar aros para llenar el turbo, y combates con pintura | Aros y aciertos |
 | pajarosGMO | Planear, buscar corrientes de aire y llevar peces al nido | Peces entregados |
+| biciGMO | Guardar energía, ir detrás de otro para cansarse menos y soltar el sprint a tiempo | Rivales superados |
+| motoGMO | Saltar en las rampas y dar vueltas en el aire para llenar el turbo | Piruetas |
+| patinetaGMO | Encadenar trucos y tubos sin caerse | Trucos |
 | bloquesGMO | Las mismas piezas para todos: gana quien las acomoda mejor | Líneas |
 | mesaGMO | Lotería, memorama y damas, para todas las edades | Cartas, pares y capturas |
 

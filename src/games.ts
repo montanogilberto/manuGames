@@ -69,6 +69,8 @@ export interface Game {
   url: string;
   /** Path that opens the game, when it is not '/'. */
   start?: string;
+  /** Not ready: registered, but kept out of the menu. */
+  soon?: true;
   /** It lives in this same site (see src/arcade): its rooms are known without pasting their code. */
   here?: boolean;
   /** Path that enters a private room directly. With it, friends can join each other from the menu. */
@@ -83,7 +85,7 @@ const address = (configured: string | undefined, published: string) => (configur
 const here = (id: string) => ({ url: `${location.origin}/jugar`, start: `/#${id}`, here: true, room: (code: string) => `/#${id}/${code}` });
 
 /** To add a game, add an entry here. Everything else on the page is built from this list. */
-export const GAMES: Game[] = [
+const ALL: Game[] = [
   {
     id: 'supergmo',
     name: 'superGMO',
@@ -252,6 +254,7 @@ export const GAMES: Game[] = [
   },
   {
     id: 'robogmo',
+    soon: true,
     name: 'roboGMO',
     tagline: 'Robots contra oleadas, o todos contra todos',
     about: 'Controla un robot, esquiva y dispara. Defiende la arena con tus amigos contra las oleadas y su coloso, o a ver quién queda en pie.',
@@ -291,3 +294,5 @@ export const GAMES: Game[] = [
     ],
   },
 ];
+
+export const GAMES: Game[] = ALL.filter((g) => !g.soon);
