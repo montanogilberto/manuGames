@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react';
+import type { LookId, News } from '../shared/arcade/progress.ts';
+import type { ArcadeId } from '../shared/arcade/protocol.ts';
 import type { CoinsAnswer, CoinsError, Purse } from '../shared/coins.ts';
 import { isSkin, PLAIN, type SkinId } from '../shared/skins.ts';
 
@@ -25,8 +27,10 @@ export interface CoinsState {
   /** 'off': this server has no coins, and every skin is free. */
   status: 'loading' | 'on' | 'off' | 'failed';
   /** null until the balance is known. */
-  purse: { coins: number; owned: SkinId[] } | null;
-  doing: 'open' | 'claim' | 'buy' | null;
+  purse: Pick<Purse, 'coins' | 'owned' | 'games'> | null;
+  /** What the last match brought, once it is saved. */
+  news: News | null;
+  doing: 'open' | 'claim' | 'buy' | 'look' | null;
   error: string;
 }
 
@@ -38,8 +42,8 @@ function prizes(): string[] { try { const list: unknown = JSON.parse(read(PRIZES
 /** Only to show it. The server checks the signature and has the last word. */
 function peek(wallet: string): CoinsState['purse'] {
   try {
-    const { coins, owned } = JSON.parse(atob(wallet.split('.')[0]!.replace(/-/g, '+').replace(/_/g, '/'))) as { coins: number; owned: unknown[] };
-    return Number.isInteger(coins) ? { coins, owned: owned.filter(isSkin) } : null;
+    const { coins, owned, games = {} } = JSON.parse(atob(wallet.split('.')[0]!.replace(/-/g, '+').replace(/_/g, '/'))) as { coins: number; owned: unknown[]; games?: Purse['games'] };
+    return Number.isInteger(coins) ? { coins, owned: owned.filter(isSkin), games } : null;
   } catch { return null; }
 }
 async function post<T>(action: string, body: object): Promise<T> {
@@ -55,7 +59,7 @@ async function post<T>(action: string, body: object): Promise<T> {
 
 /** The coins of this browser, shared by its tabs: the menu and the games. */
 class CoinsStore {
-  private state: CoinsState = { status: 'loading', purse: peek(read(WALLET)), doing: null, error: '' };
+  private state: CoinsState = { status: 'loading', purse: peek(read(WALLET)), news: null, doing: null, error: '' };
   private readonly watchers = new Set<() => void>();
   private line: Promise<unknown> = Promise.resolve();
 
@@ -72,7 +76,7 @@ class CoinsStore {
     this.line = next.catch(() => {});
     return next;
   }
-  private keep({ wallet, coins, owned }: Purse): void { write(WALLET, wallet); this.set({ status: 'on', purse: { coins, owned } }); }
+  private keep({ wallet, coins, owned, games, news }: Purse): void { write(WALLET, wallet); this.set({ status: 'on', purse: { coins, owned, games }, ...(news && { news }) }); }
   /** Checks the wallet, or gets a new one. false when there are no coins here. */
   private async ready(): Promise<boolean> {
     if (this.state.status === 'on' && read(WALLET)) return true;
@@ -99,6 +103,7 @@ class CoinsStore {
 
   open(): Promise<boolean> { return this.run('open', async () => { if (await this.ready()) await this.collect(); }); }
   claim(prize: string): Promise<boolean> {
+    this.set({ news: null });
     return this.run('claim', async () => { write(PRIZES, JSON.stringify([...prizes(), prize])); if (await this.ready()) await this.collect(); });
   }
   async buy(skin: SkinId): Promise<boolean> {
@@ -109,10 +114,21 @@ class CoinsStore {
       this.keep(await post<Purse>('buy', { wallet: read(WALLET), skin }));
     });
   }
+  /** Puts on a look in a game; if it is sold and not owned yet, buys it. */
+  async look(game: ArcadeId, look: LookId): Promise<boolean> {
+    if (this.state.doing) return false;
+    return this.run('look', async () => {
+      if (!(await this.ready())) return;
+      await this.collect();
+      this.keep(await post<Purse>('look', { wallet: read(WALLET), game, look }));
+    });
+  }
   clearError(): void { this.set({ error: '' }); }
   /** For the server that shows this person to others. */
   wallet(): string { return read(WALLET); }
 }
 export const coins = new CoinsStore();
-export function useCoins(): CoinsState { return useSyncExternalStore(coins.subscribe, coins.get); }
+export function useCoins(): CoinsState;
+export function useCoins<T>(pick: (state: CoinsState) => T): T;
+export function useCoins<T>(pick?: (state: CoinsState) => T): T | CoinsState { return useSyncExternalStore(coins.subscribe, () => (pick ? pick(coins.get()) : coins.get())); }
 export const owns = ({ status, purse }: CoinsState, skin: SkinId): boolean => status === 'off' || skin === PLAIN || (purse?.owned.includes(skin) ?? false);

@@ -23,6 +23,27 @@ main { margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-right)) calc(
 .waiting summary { min-height: 36px; align-content: center; cursor: pointer; font-weight: 600; } .waiting details[open] summary { margin-bottom: 8px; }
 .help { margin: 0; padding-left: 20px; color: var(--muted); display: grid; gap: 6px; }
 
+/* Progress */
+.level { display: flex; align-items: center; gap: 16px; width: 100%; }
+.level > b { display: grid; place-items: center; flex: none; width: 60px; height: 60px; border-radius: 50%; background: var(--star); color: #3d2c00; font-size: 26px; }
+.level > div { flex: 1; display: grid; gap: 4px; } .level > div > span { color: var(--muted); font-size: 15px; }
+.bar-of { appearance: none; width: 100%; height: 10px; border: 0; border-radius: 5px; overflow: hidden; background: var(--bg); }
+.bar-of::-webkit-progress-bar { background: var(--bg); } .bar-of::-webkit-progress-value { background: var(--go); border-radius: 5px; } .bar-of::-moz-progress-bar { background: var(--go); border-radius: 5px; }
+.goals, .news { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: 100%; }
+.goals li { display: grid; grid-template-columns: minmax(0, 1fr) 90px 64px; align-items: center; gap: 12px; }
+.goals b { text-align: right; font-variant-numeric: tabular-nums; } .goals [data-done] b { color: var(--star); }
+.field:has(.goals) { width: 100%; }
+.event { width: 100%; padding: 10px 14px; border-radius: var(--r); background: var(--bg); } .event strong { color: var(--star); }
+.stages button { min-width: 48px; justify-content: center; } .stages [data-done]:not([aria-pressed='true']) { color: var(--star); }
+.stage-of { display: grid; gap: 4px; } .stage-of strong { font-size: 20px; } .stage-of span { color: var(--muted); }
+.looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; width: 100%; }
+.looks button { display: grid; justify-items: center; gap: 6px; padding: 12px 6px 10px; border-radius: 14px; background: var(--hover); font-weight: 600; }
+.looks i { width: 48px; height: 48px; border-radius: 50%; background: conic-gradient(#e8564a, #f0cc3a, #37b86b, #4b7fe8, #b268e0, #e8564a); }
+.looks small { min-height: 22px; color: var(--muted); font-size: 14px; } .looks [data-closed] i { opacity: .45; }
+.looks [aria-pressed='true'] { outline: 3px solid #fff; } .looks [data-wanted] { outline: 3px solid var(--star); }
+.results .news { gap: 4px; } .results .news li { min-height: 0; padding: 0; background: none; color: var(--muted); } .results .news [data-good] { color: var(--star); font-weight: 700; }
+.grid, .tabla, .memo, .damas { box-shadow: 0 0 0 5px var(--look, transparent); } .memo { border-radius: 12px; }
+
 .results { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; background: #000a; overflow-y: auto; animation: appear .3s .7s both; }
 .results .panel { width: min(100%, 480px); justify-items: stretch; gap: 20px; }
 .results ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -116,8 +137,8 @@ main { margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-right)) calc(
 .grid [data-c], .piece i { box-shadow: inset 0 3px 0 #fff5, inset 0 -3px 0 #0003; }
 .grid [data-ghost] { background: #7c8492; } .grid [data-flash] { animation: burst .45s; }
 @keyframes burst { from { background: #fff; transform: scale(1.1); } to { transform: scale(.2); } }
-.count, .gain { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; pointer-events: none; font-weight: 900; text-shadow: 0 3px 0 #000a; }
-.count { font-size: 130px; background: #0009; } .gain { font-size: 34px; animation: rise 1s both; }
+.grid .count, .gain { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; pointer-events: none; font-weight: 900; text-shadow: 0 3px 0 #000a; }
+.grid .count { font-size: 130px; background: #0009; } .gain { font-size: 34px; animation: rise 1s both; }
 @keyframes rise { from { transform: translateY(20px) scale(.6); opacity: 0; } 25% { transform: none; opacity: 1; } to { transform: translateY(-40px); opacity: 0; } }
 .hand { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: min(100%, 560px); }
 .hand button { display: grid; place-items: center; height: 122px; border-radius: var(--r); background: var(--panel); touch-action: none; cursor: grab; }

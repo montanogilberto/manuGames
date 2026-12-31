@@ -31,14 +31,14 @@ export class KartRace implements Match {
   private id = 0;
   private closesAt = LONGEST_MS;
   private over = false;
-  constructor(nicks: string[], people: number, track: string, laps: number, random: () => number = Math.random) {
+  constructor(nicks: string[], people: number, track: string, laps: number, random: () => number = Math.random, skill = 0.5) {
     this.nicks = nicks; this.track = trackOf(track); this.laps = laps; this.random = random;
     this.boxAt = this.track.boxes.map(() => 0);
     // People start behind: passing the computer is the fun part.
     this.racers = nicks.map((_, i) => {
       const bot = i >= people;
       const place = bot ? i - people : nicks.length - people + i;
-      return { k: gridKart(this.track, place, bot ? 0.88 + random() * 0.09 : 1), bot, queue: [], got: 0, ack: 0, credit: 0, heardAt: 0, done: null, lane: 0, laneAt: 0, useAt: 0 };
+      return { k: gridKart(this.track, place, bot ? 0.88 + random() * 0.09 + (skill - 0.5) * 0.12 : 1), bot, queue: [], got: 0, ack: 0, credit: 0, heardAt: 0, done: null, lane: 0, laneAt: 0, useAt: 0 };
     });
   }
 
@@ -171,7 +171,7 @@ export class KartRace implements Match {
   }
   results() {
     if (!this.over) return null;
-    return this.order().map((seat, i) => { const { done, bot } = this.racers[seat]!; return { seat, place: i + 1, note: done !== null ? clock(done) : bot ? 'Seguía en la pista' : 'No terminó' }; });
+    return this.order().map((seat, i) => { const { done, bot } = this.racers[seat]!; return { seat, place: i + 1, note: done !== null ? clock(done) : bot ? 'Seguía en la pista' : 'No terminó', score: this.racers.length - 1 - i }; });
   }
 }
 
@@ -181,5 +181,5 @@ export const kart: Kind = {
   max: () => SEATS,
   seats: (o, people) => (o.bots === 'si' ? SEATS : people),
   place: (o) => `Pista ${NAMES[o.track!]}`,
-  create: (nicks, people, o) => new KartRace(nicks, people, o.track!, Number(o.laps)),
+  create: (nicks, people, o, skill) => new KartRace(nicks, people, o.track!, Number(o.laps), Math.random, skill),
 };

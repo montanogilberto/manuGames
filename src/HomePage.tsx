@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Friends } from './friends.ts';
 import { GAMES, type Game } from './games.ts';
+import { Icon } from './Icon.tsx';
 import { Avatar } from './LobbyPage.tsx';
 import { VoiceBubble } from './VoiceControl.tsx';
 import './home.css';
@@ -53,10 +54,19 @@ export function FriendsRow({ friends, join }: { friends: Friends; join: (id: str
   );
 }
 
-/** Every game, the ones played lately first. Choosing a cover shows the game; the button enters it. */
+/** The rest are on the page of games. */
+const COVERS = 6;
+
+/** A few games, the ones played lately first. Choosing a cover shows the game; the button enters it. */
 export function Stage({ games, played, activity, actions }: { games: Game[]; played: number; activity: (game: Game) => ReactNode; actions: (game: Game) => ReactNode }) {
   const [chosen, setChosen] = useState('');
   const game = games.find((g) => g.id === chosen) ?? games[0]!;
+  // The chosen one stays even if others get more players.
+  const shown = games.filter((g, i) => i < COVERS || g === game);
+  const shelf = useRef<HTMLDivElement>(null);
+  // When the first game changes by itself, the row still shows the one in the title.
+  const first = games[0]!.id;
+  useEffect(() => { if (!chosen) shelf.current?.scrollTo({ left: 0 }); }, [first, chosen]);
   return (
     <section className="stage">
       <img className="backdrop" src={game.cover} alt="" />
@@ -66,8 +76,9 @@ export function Stage({ games, played, activity, actions }: { games: Game[]; pla
         <p>{game.tagline}</p>
         <p className="facts">{activity(game)}<span>{game.players}</span></p>
       </div>
-      <div className="shelf covers" role="group" aria-label="Juegos">
-        {games.map((g) => <button type="button" key={g.id} aria-pressed={g === game} aria-label={g.name} onClick={(e) => { setChosen(g.id); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'center' }); }}><img src={g.cover} alt="" /></button>)}
+      <div className="shelf covers" ref={shelf} role="group" aria-label="Juegos">
+        {shown.map((g) => <button type="button" key={g.id} aria-pressed={g === game} aria-label={g.name} onClick={(e) => { setChosen(g.id); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'center' }); }}><img src={g.cover} alt="" /></button>)}
+        <a className="all" href="#/juegos"><Icon name="games" />Ver los {games.length} juegos</a>
       </div>
       <div className="actions">{actions(game)}<a className="plain" href={`#/juego/${game.id}`}>Ver más</a></div>
     </section>

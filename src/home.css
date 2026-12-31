@@ -28,6 +28,8 @@
 .covers button:hover { opacity: 1; }
 .covers button[aria-pressed='true'] { opacity: 1; outline: 3px solid #fff; outline-offset: 3px; }
 .covers img { width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; }
+.covers .all { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 170px; border-radius: 16px; background: #3b4049; font-weight: 700; }
+.covers .all:hover { background: #4a505b; }
 .stage .actions { margin-top: 0; }
 
 @media (max-width: 760px) {

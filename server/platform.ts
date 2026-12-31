@@ -82,7 +82,7 @@ export function platform({ trustProxy = false, env = process.env }: PlatformOpti
   });
 
   const rooms = new Rooms(KINDS, presence, Date.now, coins, lobby);
-  const arcade = new WebSocketServer({ noServer: true, maxPayload: 2048 });
+  const arcade = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   const enters = new Limit(ENTERS);
   let frames: ReturnType<typeof setInterval> | null = null;
   const safely = (work: () => void) => { try { work(); } catch (e) { console.error('[arcade] failed:', (e as Error).message); } };

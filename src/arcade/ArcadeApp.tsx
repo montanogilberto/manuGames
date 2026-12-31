@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { SETTINGS, type ArcadeId, type RoomView } from '../../shared/arcade/protocol.ts';
+import { lookOf, stageOf } from '../../shared/arcade/progress.ts';
+import { useCoins } from '../coins.ts';
 import { Prize } from '../CoinCount.tsx';
 import { GAMES } from '../games.ts';
 import { Icon } from '../Icon.tsx';
@@ -7,15 +9,23 @@ import { Avatar } from '../LobbyPage.tsx';
 import { QrCode } from '../QrCode.tsx';
 import { CHOICES, choiceOf, choose, type Choice } from './gfx/quality.ts';
 import { net, useNet } from './net.ts';
+import { NewsList, ProgressPanel } from './Progress.tsx';
 import { sound } from './sound.ts';
 
 const SCREENS = {
   kartgmo: lazy(() => import('./Kart.tsx')),
   golgmo: lazy(() => import('./Gol.tsx')),
+  basketgmo: lazy(() => import('./Basket.tsx')),
+  avionesgmo: lazy(() => import('./Aviones.tsx')),
+  pajarosgmo: lazy(() => import('./Pajaros.tsx')),
+  bicigmo: lazy(() => import('./Bici.tsx')),
+  motogmo: lazy(() => import('./Moto.tsx')),
+  patinetagmo: lazy(() => import('./Patineta.tsx')),
+  robogmo: lazy(() => import('./Robo.tsx')),
   bloquesgmo: lazy(() => import('./Bloques.tsx')),
   mesagmo: lazy(() => import('./Mesa.tsx')),
 };
-const NAMES: Record<ArcadeId, string> = { kartgmo: 'kartGMO', golgmo: 'golGMO', bloquesgmo: 'bloquesGMO', mesagmo: 'mesaGMO' };
+const NAMES: Record<ArcadeId, string> = { kartgmo: 'kartGMO', golgmo: 'golGMO', basketgmo: 'basketGMO', avionesgmo: 'avionesGMO', pajarosgmo: 'pajarosGMO', bicigmo: 'biciGMO', motogmo: 'motoGMO', patinetagmo: 'patinetaGMO', robogmo: 'roboGMO', bloquesgmo: 'bloquesGMO', mesagmo: 'mesaGMO' };
 const touch = matchMedia('(pointer: coarse)').matches;
 const HELP: Record<ArcadeId, () => string[]> = {
   kartgmo: () => touch
@@ -24,6 +34,27 @@ const HELP: Record<ArcadeId, () => string[]> = {
   golgmo: () => touch
     ? ['Muévete con el dedo en la mitad izquierda de la pantalla.', 'Tirar apunta a la portería si la tienes enfrente. Pasar busca a tu equipo.', 'Acércate a un rival para quitarle el balón.']
     : ['Flechas o WASD para moverte.', 'Espacio para tirar y E para pasar.', 'Acércate a un rival para quitarle el balón.'],
+  basketgmo: () => touch
+    ? ['Muévete con el dedo en la mitad izquierda de la pantalla.', 'Mantén Tirar y suelta cuando la barra esté en verde. De lejos vale 3.', 'Sin el balón, Tirar salta a bloquear. Acércate a un rival para robarlo.']
+    : ['Flechas o WASD para moverte.', 'Mantén Espacio para tirar y suelta en verde; E para pasar. De lejos vale 3.', 'Sin el balón, Espacio salta a bloquear. Acércate a un rival para robarlo.'],
+  avionesgmo: () => touch
+    ? ['El avión avanza solo. Dirígelo con el dedo en la mitad izquierda.', 'Turbo gasta la carga, que se llena al cruzar aros.', 'Pintura le quita velocidad a quien le atines.']
+    : ['Flechas o WASD: izquierda y derecha giran; arriba y abajo suben y bajan.', 'Espacio para el turbo, que se llena al cruzar aros.', 'E o Mayús lanza pintura: le quita velocidad a quien le atines.'],
+  pajarosgmo: () => touch
+    ? ['Planea con el dedo en la mitad izquierda. Bajar da velocidad.', 'Aletear te sube y te cansa; descansa planeando o busca las corrientes de aire.', 'Pesca al ras del mar y lleva los peces a tu nido. Toca a un rival para quitarle los suyos.']
+    : ['Flechas o WASD para planear. Bajar da velocidad.', 'Espacio aletea: te sube y te cansa. Descansa planeando o busca las corrientes de aire.', 'Pesca al ras del mar y lleva los peces a tu nido. Toca a un rival para quitarle los suyos.'],
+  bicigmo: () => touch
+    ? ['Dirígela con los botones de la izquierda. Pedalea sola.', 'Correr gasta energía, que vuelve al soltar. Detrás de otra bici te cansas menos.', 'Frena antes de las curvas cerradas y salta en las rampas.']
+    : ['Flechas o WASD para manejar.', 'Espacio para correr: gasta energía, que vuelve al soltar. Detrás de otra bici te cansas menos.', 'Frena antes de las curvas cerradas y salta en las rampas.'],
+  motogmo: () => touch
+    ? ['La moto acelera sola. Dirígela con los botones de la izquierda.', 'Turbo gasta la carga, que se llena con las piruetas.', 'En el aire, mantén Frenar para dar la vuelta. Cae derecho o te caes.']
+    : ['Flechas o WASD para manejar.', 'Espacio para el turbo, que se llena con las piruetas.', 'En el aire, mantén abajo para dar la vuelta. Cae derecho o te caes.'],
+  patinetagmo: () => touch
+    ? ['Dirígela con el dedo en la mitad izquierda.', 'Saltar te sube a los tubos; Truco gira la tabla en el aire.', 'Junta trucos sin caerte para multiplicar los puntos.']
+    : ['Flechas o WASD para patinar.', 'Espacio para saltar y subirte a los tubos; E para girar la tabla en el aire.', 'Junta trucos sin caerte para multiplicar los puntos.'],
+  robogmo: () => touch
+    ? ['Muévete con el dedo en la mitad izquierda. Mantén Disparar: apunta solo al más cercano.', 'Esquivar te quita de en medio.', 'Pulso, cuando está cargado, empuja a todos los de cerca.']
+    : ['WASD o flechas para moverte y el ratón para apuntar.', 'Clic o Espacio para disparar y Mayús para esquivar.', 'E lanza el pulso, cuando está cargado: empuja a todos los de cerca.'],
   bloquesgmo: () => ['Arrastra las piezas al tablero.', 'Las filas y columnas completas desaparecen. Varias a la vez valen mucho más.', 'Todos reciben las mismas piezas. Gana quien haga más puntos.'],
   mesagmo: () => [],
 };
@@ -134,11 +165,12 @@ function Lobby({ room, warming }: { room: RoomView; warming: boolean }) {
         <section>
           <h2>Jugadores</h2>
           <ul className="people">{room.players.map((p, i) => (
-            <li key={p.nick}><Avatar nick={p.nick} state={p.here ? 'online' : 'away'} /><div><strong>{p.nick}{p.me && ' (tú)'}</strong><span>{!p.here ? 'Se cortó su conexión' : i >= room.max ? 'Va a mirar' : p.host ? 'Creó la sala' : 'Listo'}</span></div></li>
+            <li key={p.nick}><Avatar nick={p.nick} state={p.here ? 'online' : 'away'} /><div><strong>{p.nick}{p.me && ' (tú)'}</strong><span>{!p.here ? 'Se cortó su conexión' : i >= room.max ? 'Va a mirar' : p.host ? 'Creó la sala' : 'Listo'}{p.level !== null && ` · Nivel ${p.level}`}</span></div></li>
           ))}</ul>
           {watching > 0 && <p className="note flat">Aquí juegan {room.max} a la vez; los demás miran.</p>}
         </section>
         <section><h2>Cómo se juega</h2><ul className="help">{help.map((h) => <li key={h}>{h}</li>)}</ul></section>
+        <ProgressPanel game={room.game} host={host} />
       </div>
       <Invite key={room.code} room={room} />
     </main>
@@ -150,10 +182,13 @@ function Results({ room }: { room: RoomView }) {
   const error = useNet((s) => s.error);
   const host = room.players.find((p) => p.me)?.host ?? false;
   const won = useNet((s) => s.won);
+  const saving = useCoins((s) => s.doing !== null);
+  /** Stage that the button starts. */
+  const next = room.stage === null ? undefined : room.passed ? room.stage + 1 : room.stage;
   const mine = room.results!.find((r) => r.me);
   const winners = room.results!.filter((r) => r.place === 1);
   const draw = winners.length > 1 && winners.length === room.results!.length;
-  const title = draw ? '¡Empate!' : mine?.place === 1 ? '¡Ganaste!' : room.results!.length === 1 ? '¡Buena partida!' : winners.length === 1 ? `Ganó ${winners[0]!.nick}` : 'Terminó la partida';
+  const title = room.passed ? '¡Etapa superada!' : draw ? '¡Empate!' : mine?.place === 1 ? '¡Ganaste!' : room.results!.length === 1 ? '¡Buena partida!' : winners.length === 1 ? `Ganó ${winners[0]!.nick}` : 'Terminó la partida';
   useEffect(() => { if (mine?.place === 1) sound.win(); else sound.good(); }, [mine?.place]);
   return (
     <div className="results" role="dialog" aria-label="Resultados">
@@ -161,10 +196,11 @@ function Results({ room }: { room: RoomView }) {
         <h1>{title}</h1>
         <ol>{room.results!.map((r) => <li key={r.nick} data-me={r.me || undefined}><b>{r.place}</b><span>{r.nick}{r.me && ' (tú)'}</span><em>{r.note}</em></li>)}</ol>
         {won > 0 && <Prize won={won} />}
+        <NewsList room={room} />
         {error && <p className="problem" role="alert">{error}</p>}
         {host ? (
           <div className="row">
-            <button className="play" type="button" disabled={doing !== null || room.missing !== null} aria-busy={doing === 'start'} onClick={() => net.start()}><Busy on={doing === 'start'} text="Empezando…">Otra partida</Busy></button>
+            <button className="play" type="button" disabled={doing !== null || saving || (next === undefined && room.missing !== null)} aria-busy={doing === 'start'} onClick={() => net.start(next)}><Busy on={doing === 'start'} text="Empezando…">{next === undefined ? 'Otra partida' : room.passed ? `Seguir: ${stageOf(room.game, next).name}` : 'Intentar otra vez'}</Busy></button>
             <button className="plain" type="button" disabled={doing !== null} aria-busy={doing === 'lobby'} onClick={() => net.lobby()}><Busy on={doing === 'lobby'} text="Abriendo…">Volver a la sala</Busy></button>
           </div>
         ) : <p className="wait" role="status"><span className="spinner" />Esperando a que {room.players.find((p) => p.host)?.nick} siga…</p>}
@@ -174,7 +210,7 @@ function Results({ room }: { room: RoomView }) {
 }
 
 /** The games that are drawn in 3D. */
-const SOLID: readonly ArcadeId[] = ['kartgmo', 'golgmo'];
+const SOLID: readonly ArcadeId[] = ['kartgmo', 'golgmo', 'basketgmo', 'avionesgmo', 'pajarosgmo', 'bicigmo', 'motogmo', 'patinetagmo', 'robogmo'];
 function Graphics({ value, on }: { value: Choice; on: (choice: Choice) => void }) {
   return (
     <label className="graphics"><span>Gráficos</span>
@@ -190,9 +226,15 @@ export function ArcadeApp({ game }: { game: ArcadeId }) {
   const lost = useNet((s) => s.lost);
   const ready = useNet((s) => s.view !== null);
   const [graphics, setGraphics] = useState(choiceOf);
+  // The tables and boards take the color of the look from here; the 3D games ask looks.ts.
+  const look = useCoins((s) => s.purse?.games[game]?.on ?? 'clasico');
+  useEffect(() => {
+    const { style } = document.documentElement;
+    if (look === 'clasico') style.removeProperty('--look'); else style.setProperty('--look', `#${lookOf(look).main.toString(16).padStart(6, '0')}`);
+  }, [look]);
   useEffect(() => { document.title = `${NAMES[game]} · manuGames`; }, [game]);
   // The 3D is got ready while people wait, once they stop changing the settings.
-  const place = room?.phase === 'lobby' && SOLID.includes(game) ? room.options.track ?? 'field' : null;
+  const place = room?.phase === 'lobby' && SOLID.includes(game) ? room.options.track ?? room.options.map ?? room.options.park ?? room.options.arena ?? 'field' : null;
   const [warming, setWarming] = useState(false);
   const turn = useRef(0);
   useEffect(() => {
@@ -201,7 +243,7 @@ export function ArcadeApp({ game }: { game: ArcadeId }) {
     setWarming(true);
     const mine = ++turn.current;
     const wait = setTimeout(() => {
-      void import('./warm.ts').then(({ warm }) => warm(game, { track: place }, () => off)).finally(() => { if (!off) setWarming(false); });
+      void import('./warm.ts').then(({ warm }) => warm(game, { track: place, map: place, park: place, arena: place }, () => off)).finally(() => { if (!off) setWarming(false); });
     }, 900);
     // If the match starts first, what is half done ends anyway, and then the match opens.
     return () => { off = true; clearTimeout(wait); void import('./warm.ts').then(({ warmed }) => warmed()).finally(() => { if (turn.current === mine) setWarming(false); }); };

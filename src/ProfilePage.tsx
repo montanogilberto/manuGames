@@ -36,8 +36,8 @@ export function ProfilePage({ friends, account, given, children }: { friends: Fr
           <h2>Tus GMUs</h2>
           <div className="panel">
             <strong className="balance"><CoinCount /></strong>
-            <p className="note flat">Gana {FINISHED} al terminar una partida de kartGMO, golGMO, bloquesGMO o mesaGMO, y {WON} si le ganas a alguien. Sirven para desbloquear skins; no se compran ni valen dinero.</p>
-            <p className="note flat">Las GMUs y las skins desbloqueadas se guardan solo en este navegador. Si borras sus datos, se pierden, y no pasan a otro equipo ni con una cuenta.</p>
+            <p className="note flat">Gana {FINISHED} al terminar una partida de kartGMO, golGMO, basketGMO, avionesGMO, pajarosGMO, biciGMO, motoGMO, patinetaGMO, bloquesGMO o mesaGMO, y {WON} si le ganas a alguien. Las metas del día y la campaña de cada juego dan más. Sirven para desbloquear skins y estilos; no se compran ni valen dinero.</p>
+            <p className="note flat">Las GMUs, las skins desbloqueadas y tu progreso en los juegos se guardan solo en este navegador. Si borras sus datos, se pierden, y no pasan a otro equipo ni con una cuenta.</p>
             {purse.error && !wanted && <><p className="problem" role="alert">{purse.error}</p><button className="plain small" type="button" disabled={purse.doing !== null} aria-busy={purse.doing === 'open'} onClick={() => void coins.open()}>{purse.doing === 'open' ? <><span className="spinner" />Cargando…</> : 'Intentar otra vez'}</button></>}
           </div>
         </section>

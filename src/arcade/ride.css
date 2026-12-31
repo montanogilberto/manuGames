@@ -1,0 +1,12 @@
+/* biciGMO and motoGMO: the energy or the turbo, and the ramps on the map. */
+.arena > .tank { bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: grid; gap: 6px; width: min(300px, 60vw); text-align: center; font-weight: 700; text-shadow: 0 1px 3px #000c; pointer-events: none; }
+.tank small { font-size: 13px; font-weight: 600; }
+.tank div { height: 18px; border-radius: 9px; background: #14171ccc; padding: 3px; --full: .6; }
+.tank i { display: block; height: 100%; border-radius: 6px; background: #7dff5a; transform-origin: left; transform: scaleX(var(--full)); }
+.tank[data-machine='moto'] i { background: #ffa02e; }
+.tank [data-fast] i { background: #fff; }
+.tank [data-low] i { background: #ff5147; }
+.map .ramp { fill: var(--star); }
+/* On a phone the thumbs need the lower corners. */
+.arena > .tank[data-touch] { bottom: auto; top: 12px; width: min(34vw, 260px); font-size: 14px; }
+@media (max-width: 600px) and (orientation: portrait) { .arena > .tank[data-touch] { top: auto; bottom: calc(140px + env(safe-area-inset-bottom)); width: 62vw; } }

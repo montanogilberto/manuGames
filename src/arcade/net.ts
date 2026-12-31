@@ -29,6 +29,7 @@ const MESSAGES: Record<ArcadeError, string> = {
   ROOM_FULL: 'Esa sala ya está llena.',
   SERVER_BUSY: 'Hay muchas partidas en este momento. Intenta en unos minutos.',
   RATE_LIMITED: 'Demasiados intentos. Espera un minuto.',
+  LOCKED: 'Primero supera la etapa anterior.',
   NOT_HOST: 'Solo quien creó la sala puede hacer eso.',
   PLAYERS: 'Falta alguien más para empezar.',
   ELSEWHERE: 'Tu lugar se abrió en otra pestaña.',
@@ -71,6 +72,15 @@ class ArcadeLink {
   private ticket = '';
   private readonly nick = nickname();
   private stopped = false;
+  /** Wallet that the server of the room has seen. */
+  private shown = '';
+
+  constructor() { coins.subscribe(() => this.show()); }
+  /** Tells the room the level and look of this person, when they change. */
+  private show(): void {
+    const wallet = coins.wallet();
+    if (wallet && wallet !== this.shown && this.state.room && this.send({ t: 'card', wallet })) this.shown = wallet;
+  }
 
   readonly get = () => this.state;
   readonly subscribe = (w: () => void) => { this.watchers.add(w); return () => { this.watchers.delete(w); }; };
@@ -86,7 +96,7 @@ class ArcadeLink {
     const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/arcade`);
     this.socket = socket;
     socket.onopen = () => {
-      this.failures = 0;
+      this.failures = 0; this.shown = '';
       if (this.seat && this.seat.code === this.code) this.send({ t: 'back', ...this.seat });
       else this.enter();
     };
@@ -113,7 +123,7 @@ class ArcadeLink {
   private receive(m: FromArcade): void {
     switch (m.t) {
       case 'seat':
-        this.code = m.code; this.seat = { code: m.code, key: m.key };
+        this.code = m.code; this.seat = { code: m.code, key: m.key }; this.shown = '';
         store.set(SEAT, JSON.stringify(this.seat), tab);
         // So that a reload comes back here, and the address can be shared.
         history.replaceState(null, '', `#${this.game}/${m.code}`);
@@ -122,6 +132,7 @@ class ArcadeLink {
         const fresh = m.n !== this.state.room?.n || m.phase === 'lobby';
         this.done();
         this.set({ link: 'on', room: m, error: '', lost: false, ...(fresh && { view: null, won: 0 }) });
+        this.show();
         break;
       }
       case 'mates':
@@ -156,7 +167,8 @@ class ArcadeLink {
   }
 
   setOptions(options: Options): void { this.ask({ t: 'options', options }); }
-  start(): void { this.ask({ t: 'start' }); }
+  /** With a stage of the campaign, or with the options of the room. */
+  start(stage?: number): void { this.ask({ t: 'start', ...(stage !== undefined && { stage }) }); }
   invite(to: string): void { if (this.state.doing) return; this.ask({ t: 'invite', to }); if (this.state.doing) this.set({ inviting: to }); }
   lobby(): void { this.ask({ t: 'lobby' }); }
   /** A move in the game. false = there is no connection. */

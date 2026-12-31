@@ -1,6 +1,6 @@
 import { SHOULDER, spot, type Track } from './kart.ts';
 
-/** The land around the tracks of kartGMO. Only for the eyes: karts never leave the walls, and inside them the ground is flat. Everyone gets the same one, from the same numbers. */
+/** The land around the tracks. Only for the eyes: karts never leave the walls, and inside them the ground is flat. Everyone gets the same one, from the same numbers. */
 
 /** Repeatable random numbers from 0 to 1 (mulberry32). */
 export function randomOf(seed: number): () => number {
@@ -32,7 +32,7 @@ export function fbm(x: number, z: number, octaves: number, seed = 1): number {
 }
 export const smooth = (a: number, b: number, v: number) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/** Height of the sea of Costa. */
+/** Height of the sea. */
 export const SEA = -0.9;
 /** From the center of the road to where the land may start to rise. */
 export const flatOf = (track: Track) => track.half + SHOULDER + 1.4;
@@ -43,7 +43,7 @@ export interface Land {
   center: [number, number];
 }
 export function landOf(track: Track): Land {
-  const { id, n } = track;
+  const { land: id, n, water } = track;
   const center = [track.x, track.z].map((l) => (Math.min(...l) + Math.max(...l)) / 2) as [number, number];
   const road = (x: number, z: number) => {
     let near = Infinity;
@@ -51,25 +51,28 @@ export function landOf(track: Track): Land {
     return Math.sqrt(near);
   };
   const flat = flatOf(track);
+  /** 0 on dry land, 1 at the bottom of the sea. */
+  const seaAt = (x: number, z: number) => (water ? smooth(-17, -75, x + noise(z / 38, 3.1, 5) * 7) : 0);
+  /** What is on dry land goes away on the way to the water. */
+  const shore = (y: number, sea: number) => y * (1 - smooth(0, 0.35, sea)) - sea * 11;
   const height = (x: number, z: number) => {
     const off = road(x, z) - flat;
     if (off <= 0) return 0;
     const far = Math.hypot(x - center[0], z - center[1]);
     if (id === 'costa') {
-      const sea = smooth(-17, -75, x + noise(z / 38, 3.1, 5) * 7);
       const hills = Math.max(0, fbm(x / 70, z / 70, 4, 11) + 0.18) * 16 * smooth(0, 45, off) + smooth(190, 420, far) * (38 + fbm(x / 90, z / 90, 4, 12) * 60);
-      return hills * (1 - smooth(0, 0.35, sea)) - sea * 11;
+      return shore(hills, seaAt(x, z));
     }
     if (id === 'desierto') {
       // Dunes have a soft side and a steep one: the ridge comes from folding the noise.
       const fold = 1 - Math.abs(fbm(x / 62 + fbm(x / 150, z / 150, 2, 24) * 1.4, z / 105, 3, 21)) * 2.4;
       const dunes = Math.max(0, fold) ** 2 * 9 * smooth(2, 46, off);
       const mesa = smooth(0.04, 0.13, fbm(x / 130, z / 130, 3, 23)) * smooth(150, 260, far) * (46 + noise(x / 24, z / 24, 25) * 5);
-      return dunes + mesa;
+      return shore(dunes + mesa, seaAt(x, z));
     }
     const drifts = (fbm(x / 34, z / 34, 4, 31) + 0.35) * 7 * smooth(0, 34, off);
     const ridge = 1 - Math.abs(fbm(x / 170, z / 170, 5, 33)) * 2;
-    return Math.max(0, drifts) + smooth(150, 380, far) * Math.max(0, ridge) ** 2 * 95;
+    return shore(Math.max(0, drifts) + smooth(150, 380, far) * Math.max(0, ridge) ** 2 * 95, seaAt(x, z));
   };
   return { height, road, center };
 }

@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { isArcade, SETTINGS, type Options } from '../../shared/arcade/protocol.ts';
+import { coins } from '../coins.ts';
 import { ROOM_CODE } from '../../shared/friends.ts';
 import { ArcadeApp } from './ArcadeApp.tsx';
 import { net } from './net.ts';
@@ -29,6 +30,7 @@ const asked = read();
 if (!asked) location.replace('/');
 else {
   net.begin(asked.game, asked.code, asked.options, asked.ticket);
+  void coins.open();
   // Another link pasted in this same tab.
   addEventListener('hashchange', () => location.reload());
   createRoot(document.getElementById('root')!).render(<StrictMode><ArcadeApp game={asked.game} /></StrictMode>);

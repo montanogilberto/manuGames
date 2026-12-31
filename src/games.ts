@@ -9,6 +9,8 @@ import superCampaign from './assets/super-campaign.jpg';
 import superMap from './assets/super-map.jpg';
 import superTraining from './assets/super-training.jpg';
 import superCover from './assets/supergmo-cover.jpg';
+import avionesCover from './assets/arcade/aviones.jpg';
+import basketCover from './assets/arcade/basket.jpg';
 import bloquesCover from './assets/arcade/bloques.jpg';
 import damasCover from './assets/arcade/damas.jpg';
 import golCover from './assets/arcade/gol.jpg';
@@ -17,6 +19,11 @@ import kartDesierto from './assets/arcade/kart-desierto.jpg';
 import kartNieve from './assets/arcade/kart-nieve.jpg';
 import loteriaCover from './assets/arcade/loteria.jpg';
 import memoramaCover from './assets/arcade/memorama.jpg';
+import pajarosCover from './assets/arcade/pajaros.jpg';
+import biciCover from './assets/arcade/bici.jpg';
+import motoCover from './assets/arcade/moto.jpg';
+import patinetaCover from './assets/arcade/patineta.jpg';
+import roboCover from './assets/arcade/robo.jpg';
 import alien from './assets/worlds/alien.jpg';
 import beach from './assets/worlds/beach.jpg';
 import city from './assets/worlds/city.jpg';
@@ -62,6 +69,8 @@ export interface Game {
   url: string;
   /** Path that opens the game, when it is not '/'. */
   start?: string;
+  /** Not ready: registered, but kept out of the menu. */
+  soon?: true;
   /** It lives in this same site (see src/arcade): its rooms are known without pasting their code. */
   here?: boolean;
   /** Path that enters a private room directly. With it, friends can join each other from the menu. */
@@ -76,7 +85,7 @@ const address = (configured: string | undefined, published: string) => (configur
 const here = (id: string) => ({ url: `${location.origin}/jugar`, start: `/#${id}`, here: true, room: (code: string) => `/#${id}/${code}` });
 
 /** To add a game, add an entry here. Everything else on the page is built from this list. */
-export const GAMES: Game[] = [
+const ALL: Game[] = [
   {
     id: 'supergmo',
     name: 'superGMO',
@@ -172,6 +181,91 @@ export const GAMES: Game[] = [
     modes: [],
   },
   {
+    id: 'basketgmo',
+    name: 'basketGMO',
+    tagline: 'Basquetbol arcade en una cancha sobre el mar',
+    about: 'Roba, pasa, bloquea y suelta el tiro en el momento justo. Partidos cortos de hasta 3 contra 3, contra tus amigos o en el mismo equipo contra la computadora.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['deportes', 'online', 'solo'],
+    cover: basketCover,
+    ...here('basketgmo'),
+    modes: [],
+  },
+  {
+    id: 'avionesgmo',
+    name: 'avionesGMO',
+    tagline: 'Carreras de aros y combates de pintura en avión',
+    about: 'Vuela entre islas, cañones y glaciares. Cruza los aros antes que nadie o llena de pintura a los demás. La computadora completa el grupo si falta gente.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['carreras', 'online', 'solo'],
+    cover: avionesCover,
+    ...here('avionesgmo'),
+    modes: [],
+  },
+  {
+    id: 'pajarosgmo',
+    name: 'pajarosGMO',
+    tagline: 'Vuela como ave, pesca y defiende tu nido',
+    about: 'Aletea, planea y aprovecha las corrientes de aire. Pesca al ras del mar, lleva los peces a tu nido y quítaselos a los demás.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['aventura', 'online', 'solo'],
+    cover: pajarosCover,
+    ...here('pajarosgmo'),
+    modes: [],
+  },
+  {
+    id: 'bicigmo',
+    name: 'biciGMO',
+    tagline: 'Carreras de bici junto al mar',
+    about: 'Dosifica tu energía, ponte detrás de otra bici para cansarte menos y salta en las rampas. Seis rutas de costa, desierto y nieve.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['carreras', 'online', 'solo'],
+    cover: biciCover,
+    ...here('bicigmo'),
+    modes: [],
+  },
+  {
+    id: 'motogmo',
+    name: 'motoGMO',
+    tagline: 'Motos, rampas y vueltas en el aire',
+    about: 'Acelera, salta y da vueltas en el aire para llenar el turbo. Cae derecho y llega antes que los demás.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['carreras', 'online', 'solo'],
+    cover: motoCover,
+    ...here('motogmo'),
+    modes: [],
+  },
+  {
+    id: 'patinetagmo',
+    name: 'patinetaGMO',
+    tagline: 'Trucos en parques junto al agua',
+    about: 'Salta, gira la tabla y deslízate por los tubos. Junta trucos sin caerte y haz más puntos que nadie antes de que acabe el tiempo.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['deportes', 'online', 'solo'],
+    cover: patinetaCover,
+    ...here('patinetagmo'),
+    modes: [],
+  },
+  {
+    id: 'robogmo',
+    soon: true,
+    name: 'roboGMO',
+    tagline: 'Robots contra oleadas, o todos contra todos',
+    about: 'Controla un robot, esquiva y dispara. Defiende la arena con tus amigos contra las oleadas y su coloso, o a ver quién queda en pie.',
+    players: '1 a 4 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['aventura', 'online', 'solo'],
+    cover: roboCover,
+    ...here('robogmo'),
+    modes: [],
+  },
+  {
     id: 'bloquesgmo',
     name: 'bloquesGMO',
     tagline: 'Acomoda piezas y completa líneas',
@@ -200,3 +294,5 @@ export const GAMES: Game[] = [
     ],
   },
 ];
+
+export const GAMES: Game[] = ALL.filter((g) => !g.soon);

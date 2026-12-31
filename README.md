@@ -26,7 +26,7 @@ Los juegos se abren como página completa porque sus servidores no permiten most
 
 ## Juegos dentro de manuGames
 
-kartGMO, golGMO, bloquesGMO y mesaGMO (lotería, memorama y damas) viven aquí mismo, en la página `/jugar/`. Se publican junto con el menú y no necesitan otro servidor. El 3D (three.js) solo se descarga al abrir un juego que lo usa.
+kartGMO, golGMO, basketGMO, avionesGMO, pajarosGMO, biciGMO, motoGMO, patinetaGMO, bloquesGMO y mesaGMO (lotería, memorama y damas) viven aquí mismo, en la página `/jugar/`. Se publican junto con el menú y no necesitan otro servidor. El 3D (three.js) solo se descarga al abrir un juego que lo usa.
 
 | Parte | Dónde |
 | --- | --- |
@@ -42,9 +42,19 @@ kartGMO, golGMO, bloquesGMO y mesaGMO (lotería, memorama y damas) viven aquí m
 - `GET /api/arcade/online` dice cuánta gente hay en cada juego.
 - Límites: 300 salas y 30 partidas 3D a la vez.
 
-Para agregar otro: sus opciones en `SETTINGS` ([`protocol.ts`](shared/arcade/protocol.ts)), un `Kind` en [`kinds.ts`](server/arcade/kinds.ts), su pantalla en `SCREENS` ([`ArcadeApp.tsx`](src/arcade/ArcadeApp.tsx)), y su entrada en `shared/catalog.ts` y `src/games.ts` con `...here('id')`.
+Para agregar otro: sus opciones en `SETTINGS` ([`protocol.ts`](shared/arcade/protocol.ts)), un `Kind` en [`kinds.ts`](server/arcade/kinds.ts), su pantalla en `SCREENS` ([`ArcadeApp.tsx`](src/arcade/ArcadeApp.tsx)), su campaña en `LOOPS` ([`progress.ts`](shared/arcade/progress.ts)), y su entrada en `shared/catalog.ts` y `src/games.ts` con `...here('id')`.
 
-### Gráficos de kartGMO y golGMO
+### Progreso
+
+roboGMO está registrado, pero todavía no sale en el menú: tiene `soon: true` en `src/games.ts`. Al terminarlo, quita esa línea y ajusta su campaña en `LOOPS`.
+
+Todos tienen niveles, metas del día, campaña, liga, eventos de la semana y estilos. Las reglas y el porqué están en [`docs/LOOPS.md`](docs/LOOPS.md).
+
+- El servidor calcula lo que trae cada partida y lo guarda firmado en la cartera de GMUs. El navegador solo lo muestra.
+- Una etapa se juega con sus propias opciones y dificultad (`skill`, de 0 a 1, que recibe `Kind.create`). El servidor revisa que esté abierta.
+- Los estilos solo cambian colores. Las escenas los piden con `paintOf(lugar)` ([`looks.ts`](src/arcade/looks.ts)).
+
+### Gráficos de los juegos 3D
 
 Todo se genera en el dispositivo: no se descarga ningún modelo, textura ni cielo. Los gráficos nunca cambian el juego; quien decide sigue siendo el servidor.
 
@@ -86,11 +96,11 @@ La skin cambia el fondo y el adorno del avatar, y la ven los demás en Amigos, l
 
 ### GMUs
 
-Son las monedas de manuGames. Se ganan jugando y solo sirven para desbloquear skins del perfil: **no se compran, no se venden, no se regalan ni valen dinero**.
+Son las monedas de manuGames. Se ganan jugando y solo sirven para desbloquear skins del perfil y estilos de los juegos: **no se compran, no se venden, no se regalan ni valen dinero**.
 
-- Terminar una partida de los juegos que viven aquí da 10; ganarle a alguien (también a la computadora), 30. Solo a quien sigue conectado e hizo algo en la partida. superGMO, fightGMO y Quinto Asalto todavía no dan.
+- Terminar una partida de los juegos que viven aquí da 10; ganarle a alguien (también a la computadora), 30. Las metas del día y la campaña dan más. Solo a quien sigue conectado e hizo algo en la partida. superGMO, fightGMO y Quinto Asalto todavía no dan.
 - Los premios están en [`shared/coins.ts`](shared/coins.ts) y los precios en [`shared/skins.ts`](shared/skins.ts). La skin Clásica es gratis.
-- El saldo y las skins desbloqueadas se guardan en el navegador, firmados por el servidor ([`server/coins.ts`](server/coins.ts)): no se pueden editar. Quien pide una skin que no tiene se ve con la Clásica.
+- El saldo, las skins desbloqueadas y el progreso en los juegos se guardan en el navegador, firmados por el servidor ([`server/coins.ts`](server/coins.ts)): no se pueden editar. Quien pide una skin que no tiene se ve con la Clásica.
 - Límites conocidos: se pierden al borrar los datos del navegador y no pasan a otro equipo, ni con una cuenta. Restaurar una copia vieja del saldo solo deshace lo comprado después. Si el servidor se reinicia, se pierden los premios que faltaba guardar.
 
 | Variable | Para qué |

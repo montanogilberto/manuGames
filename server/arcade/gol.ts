@@ -21,6 +21,8 @@ export class Football implements Match {
   private readonly nicks: string[];
   private readonly seats: number;
   private readonly random: () => number;
+  /** Speed of the computer's players, 1 being that of people. */
+  private readonly pace: number;
   readonly players: Player[];
   readonly ball = { x: 0, z: 0, y: BALL_R, vx: 0, vz: 0, vy: 0 };
   private own = -1;
@@ -35,7 +37,8 @@ export class Football implements Match {
   private golden = false;
   private scorer = -1;
   private kicks = 0;
-  constructor(nicks: string[], people: number, together: boolean, ms: number, random: () => number = Math.random) {
+  constructor(nicks: string[], people: number, together: boolean, ms: number, random: () => number = Math.random, skill = 0.5) {
+    this.pace = 0.86 + (skill - 0.5) * 0.2;
     this.nicks = nicks; this.seats = nicks.length; this.left = ms; this.random = random;
     const half = Math.ceil(nicks.length / 2);
     const make = (team: Team, bot: boolean, keeper = false): Player => ({ x: 0, z: 0, vx: 0, vz: 0, a: 0, team, keeper, bot, mx: 0, mz: 0, shoot: 0, pass: 0, cool: 0, think: 0 });
@@ -171,7 +174,7 @@ export class Football implements Match {
     }
     for (const [i, p] of players.entries()) {
       if (p.bot) this.think(p, i, chasers);
-      const max = SPEED * (p.keeper ? 0.72 : p.bot ? 0.86 : 1) * (this.own === i ? 0.88 : 1);
+      const max = SPEED * (p.keeper ? 0.72 : p.bot ? this.pace : 1) * (this.own === i ? 0.88 : 1);
       const k = 1 - Math.exp(-11 * STEP);
       p.vx += (p.mx * max - p.vx) * k; p.vz += (p.mz * max - p.vz) * k;
       p.x += p.vx * STEP; p.z += p.vz * STEP;
@@ -264,7 +267,7 @@ export class Football implements Match {
     return this.nicks.map((_, seat) => {
       const { team } = this.players[seat]!;
       const goals = this.goals[seat]!;
-      return { seat, place: a === b || (a > b) === (team === 0) ? 1 : 2, note: `${team === 0 ? 'Verde' : 'Rojo'} · ${goals === 1 ? '1 gol' : `${goals} goles`}` };
+      return { seat, place: a === b || (a > b) === (team === 0) ? 1 : 2, note: `${team === 0 ? 'Verde' : 'Rojo'} · ${goals === 1 ? '1 gol' : `${goals} goles`}`, score: goals };
     });
   }
 }
@@ -275,5 +278,5 @@ export const gol: Kind = {
   // Together, the other team is the computer.
   seats: (o, people) => (o.bots === 'si' || o.sides === 'juntas' ? Number(o.size) * 2 : people),
   place: (o) => `Partido ${o.size} contra ${o.size}`,
-  create: (nicks, people, o) => new Football(nicks, people, o.sides === 'juntas', Number(o.minutes) * 60_000),
+  create: (nicks, people, o, skill) => new Football(nicks, people, o.sides === 'juntas', Number(o.minutes) * 60_000, Math.random, skill),
 };
