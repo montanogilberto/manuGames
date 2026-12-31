@@ -236,7 +236,7 @@ test('over a real connection', async () => {
   await new Promise((done) => setTimeout(done, 600));
   const states = got.filter((m) => m.t === 'state').length;
   assert.ok(states > 6 && states < 20, `${states} snapshots`);
-  assert.deepEqual(await (await fetch(`http://localhost:${port}/api/arcade/online`)).json(), { kartgmo: 1, golgmo: 0, bloquesgmo: 0, mesagmo: 0 });
+  assert.deepEqual(await (await fetch(`http://localhost:${port}/api/arcade/online`)).json(), { kartgmo: 1, golgmo: 0, basketgmo: 0, avionesgmo: 0, pajarosgmo: 0, bloquesgmo: 0, mesagmo: 0 });
   social.close();
   server.close();
 });

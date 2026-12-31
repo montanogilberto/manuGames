@@ -11,10 +11,13 @@ import { sound } from './sound.ts';
 const SCREENS = {
   kartgmo: lazy(() => import('./Kart.tsx')),
   golgmo: lazy(() => import('./Gol.tsx')),
+  basketgmo: lazy(() => import('./Basket.tsx')),
+  avionesgmo: lazy(() => import('./Aviones.tsx')),
+  pajarosgmo: lazy(() => import('./Pajaros.tsx')),
   bloquesgmo: lazy(() => import('./Bloques.tsx')),
   mesagmo: lazy(() => import('./Mesa.tsx')),
 };
-const NAMES: Record<ArcadeId, string> = { kartgmo: 'kartGMO', golgmo: 'golGMO', bloquesgmo: 'bloquesGMO', mesagmo: 'mesaGMO' };
+const NAMES: Record<ArcadeId, string> = { kartgmo: 'kartGMO', golgmo: 'golGMO', basketgmo: 'basketGMO', avionesgmo: 'avionesGMO', pajarosgmo: 'pajarosGMO', bloquesgmo: 'bloquesGMO', mesagmo: 'mesaGMO' };
 const touch = matchMedia('(pointer: coarse)').matches;
 const HELP: Record<ArcadeId, () => string[]> = {
   kartgmo: () => touch
@@ -23,6 +26,15 @@ const HELP: Record<ArcadeId, () => string[]> = {
   golgmo: () => touch
     ? ['Muévete con el dedo en la mitad izquierda de la pantalla.', 'Tirar apunta a la portería si la tienes enfrente. Pasar busca a tu equipo.', 'Acércate a un rival para quitarle el balón.']
     : ['Flechas o WASD para moverte.', 'Espacio para tirar y E para pasar.', 'Acércate a un rival para quitarle el balón.'],
+  basketgmo: () => touch
+    ? ['Muévete con el dedo en la mitad izquierda de la pantalla.', 'Mantén Tirar y suelta cuando la barra esté en verde. De lejos vale 3.', 'Sin el balón, Tirar salta a bloquear. Acércate a un rival para robarlo.']
+    : ['Flechas o WASD para moverte.', 'Mantén Espacio para tirar y suelta en verde; E para pasar. De lejos vale 3.', 'Sin el balón, Espacio salta a bloquear. Acércate a un rival para robarlo.'],
+  avionesgmo: () => touch
+    ? ['El avión avanza solo. Dirígelo con el dedo en la mitad izquierda.', 'Turbo gasta la carga, que se llena al cruzar aros.', 'Pintura le quita velocidad a quien le atines.']
+    : ['Flechas o WASD: izquierda y derecha giran; arriba y abajo suben y bajan.', 'Espacio para el turbo, que se llena al cruzar aros.', 'E o Mayús lanza pintura: le quita velocidad a quien le atines.'],
+  pajarosgmo: () => touch
+    ? ['Planea con el dedo en la mitad izquierda. Bajar da velocidad.', 'Aletear te sube y te cansa; descansa planeando o busca las corrientes de aire.', 'Pesca al ras del mar y lleva los peces a tu nido. Toca a un rival para quitarle los suyos.']
+    : ['Flechas o WASD para planear. Bajar da velocidad.', 'Espacio aletea: te sube y te cansa. Descansa planeando o busca las corrientes de aire.', 'Pesca al ras del mar y lleva los peces a tu nido. Toca a un rival para quitarle los suyos.'],
   bloquesgmo: () => ['Arrastra las piezas al tablero.', 'Las filas y columnas completas desaparecen. Varias a la vez valen mucho más.', 'Todos reciben las mismas piezas. Gana quien haga más puntos.'],
   mesagmo: () => [],
 };
@@ -149,7 +161,7 @@ function Results({ room }: { room: RoomView }) {
 }
 
 /** The games that are drawn in 3D. */
-const SOLID: readonly ArcadeId[] = ['kartgmo', 'golgmo'];
+const SOLID: readonly ArcadeId[] = ['kartgmo', 'golgmo', 'basketgmo', 'avionesgmo', 'pajarosgmo'];
 function Graphics({ value, on }: { value: Choice; on: (choice: Choice) => void }) {
   return (
     <label className="graphics"><span>Gráficos</span>
@@ -167,7 +179,7 @@ export function ArcadeApp({ game }: { game: ArcadeId }) {
   const [graphics, setGraphics] = useState(choiceOf);
   useEffect(() => { document.title = `${NAMES[game]} · manuGames`; }, [game]);
   // The 3D is got ready while people wait, once they stop changing the settings.
-  const place = room?.phase === 'lobby' && SOLID.includes(game) ? room.options.track ?? 'field' : null;
+  const place = room?.phase === 'lobby' && SOLID.includes(game) ? room.options.track ?? room.options.map ?? 'field' : null;
   const [warming, setWarming] = useState(false);
   const turn = useRef(0);
   useEffect(() => {
@@ -176,7 +188,7 @@ export function ArcadeApp({ game }: { game: ArcadeId }) {
     setWarming(true);
     const mine = ++turn.current;
     const wait = setTimeout(() => {
-      void import('./warm.ts').then(({ warm }) => warm(game, { track: place }, () => off)).finally(() => { if (!off) setWarming(false); });
+      void import('./warm.ts').then(({ warm }) => warm(game, { track: place, map: place }, () => off)).finally(() => { if (!off) setWarming(false); });
     }, 900);
     // If the match starts first, what is half done ends anyway, and then the match opens.
     return () => { off = true; clearTimeout(wait); void import('./warm.ts').then(({ warmed }) => warmed()).finally(() => { if (turn.current === mine) setWarming(false); }); };

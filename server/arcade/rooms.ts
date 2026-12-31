@@ -19,6 +19,8 @@ const MAX_FAST = 30;
 /** One open page. */
 export interface Wire { send(message: FromArcade): void }
 
+/** How a seat ended. `score` is the number that each game counts (goals, points, rings…), for goals and experience. */
+export interface Outcome { seat: number; place: number; note: string; score?: number }
 /** A match of any game. The rooms do not know its rules. */
 export interface Match {
   /** What a player asks. It ignores whatever is not allowed: it comes from outside. */
@@ -30,7 +32,7 @@ export interface Match {
   /** The computer plays for this seat, or stops doing it. */
   cover(seat: number, on: boolean): void;
   /** null until it ends. */
-  results(): { seat: number; place: number; note: string }[] | null;
+  results(): Outcome[] | null;
 }
 export interface Kind {
   tick: number;
@@ -42,7 +44,8 @@ export interface Kind {
   seats(options: Options, people: number): number;
   min: number;
   place(options: Options): string;
-  create(nicks: string[], people: number, options: Options): Match;
+  /** `skill` is how well the computer plays, from 0 to 1; 0.5 is the usual. */
+  create(nicks: string[], people: number, options: Options, skill?: number): Match;
 }
 
 interface Seat { key: string; nick: string; ticket: string; wire: Wire | null; goneAt: number; /** Seat in the match, or -1. */ at: number; covered: boolean; /** Did something in this match: only then there is a prize. */ played: boolean; last: string }

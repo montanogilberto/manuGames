@@ -9,6 +9,8 @@ import superCampaign from './assets/super-campaign.jpg';
 import superMap from './assets/super-map.jpg';
 import superTraining from './assets/super-training.jpg';
 import superCover from './assets/supergmo-cover.jpg';
+import avionesCover from './assets/arcade/aviones.jpg';
+import basketCover from './assets/arcade/basket.jpg';
 import bloquesCover from './assets/arcade/bloques.jpg';
 import damasCover from './assets/arcade/damas.jpg';
 import golCover from './assets/arcade/gol.jpg';
@@ -17,6 +19,7 @@ import kartDesierto from './assets/arcade/kart-desierto.jpg';
 import kartNieve from './assets/arcade/kart-nieve.jpg';
 import loteriaCover from './assets/arcade/loteria.jpg';
 import memoramaCover from './assets/arcade/memorama.jpg';
+import pajarosCover from './assets/arcade/pajaros.jpg';
 import alien from './assets/worlds/alien.jpg';
 import beach from './assets/worlds/beach.jpg';
 import city from './assets/worlds/city.jpg';
@@ -169,6 +172,42 @@ export const GAMES: Game[] = [
     tags: ['deportes', 'online', 'solo'],
     cover: golCover,
     ...here('golgmo'),
+    modes: [],
+  },
+  {
+    id: 'basketgmo',
+    name: 'basketGMO',
+    tagline: 'Basquetbol arcade en una cancha sobre el mar',
+    about: 'Roba, pasa, bloquea y suelta el tiro en el momento justo. Partidos cortos de hasta 3 contra 3, contra tus amigos o en el mismo equipo contra la computadora.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['deportes', 'online', 'solo'],
+    cover: basketCover,
+    ...here('basketgmo'),
+    modes: [],
+  },
+  {
+    id: 'avionesgmo',
+    name: 'avionesGMO',
+    tagline: 'Carreras de aros y combates de pintura en avión',
+    about: 'Vuela entre islas, cañones y glaciares. Cruza los aros antes que nadie o llena de pintura a los demás. La computadora completa el grupo si falta gente.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['carreras', 'online', 'solo'],
+    cover: avionesCover,
+    ...here('avionesgmo'),
+    modes: [],
+  },
+  {
+    id: 'pajarosgmo',
+    name: 'pajarosGMO',
+    tagline: 'Vuela como ave, pesca y defiende tu nido',
+    about: 'Aletea, planea y aprovecha las corrientes de aire. Pesca al ras del mar, lleva los peces a tu nido y quítaselos a los demás.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['aventura', 'online', 'solo'],
+    cover: pajarosCover,
+    ...here('pajarosgmo'),
     modes: [],
   },
   {

@@ -1,11 +1,12 @@
 /** What the games that live inside manuGames say to their server, over the WebSocket /api/arcade. Every game shares the rooms. */
 
-export type ArcadeId = 'kartgmo' | 'golgmo' | 'bloquesgmo' | 'mesagmo';
+export type ArcadeId = 'kartgmo' | 'golgmo' | 'basketgmo' | 'avionesgmo' | 'pajarosgmo' | 'bloquesgmo' | 'mesagmo';
 
 /** A setting of a room. The first value is the default. */
 export interface Setting { label: string; values: Record<string, string>; /** Only matters when another setting has this value. */ when?: [setting: string, value: string] }
 export type Options = Record<string, string>;
 
+const MAP: Setting = { label: 'Lugar', values: { islas: 'Islas', canon: 'Cañón', glaciar: 'Glaciar' } };
 const BOTS: Setting = { label: 'Lugares vacíos', values: { si: 'Juega la computadora', no: 'Solo personas' } };
 
 export const SETTINGS: Record<ArcadeId, Record<string, Setting>> = {
@@ -17,6 +18,24 @@ export const SETTINGS: Record<ArcadeId, Record<string, Setting>> = {
   golgmo: {
     size: { label: 'Equipos', values: { 2: '2 contra 2', 1: '1 contra 1', 3: '3 contra 3' } },
     sides: { label: 'Las personas juegan', values: { contra: 'Unas contra otras', juntas: 'En el mismo equipo' } },
+    minutes: { label: 'Duración', values: { 2: '2 minutos', 3: '3 minutos', 5: '5 minutos' } },
+    bots: BOTS,
+  },
+  basketgmo: {
+    size: { label: 'Equipos', values: { 2: '2 contra 2', 1: '1 contra 1', 3: '3 contra 3' } },
+    sides: { label: 'Las personas juegan', values: { contra: 'Unas contra otras', juntas: 'En el mismo equipo' } },
+    minutes: { label: 'Duración', values: { 2: '2 minutos', 3: '3 minutos', 5: '5 minutos' } },
+    bots: BOTS,
+  },
+  avionesgmo: {
+    map: MAP,
+    play: { label: 'Juego', values: { carrera: 'Carrera de aros', combate: 'Combate de pintura' } },
+    laps: { label: 'Vueltas', values: { 3: '3', 2: '2', 1: '1' }, when: ['play', 'carrera'] },
+    minutes: { label: 'Duración', values: { 2: '2 minutos', 3: '3 minutos', 5: '5 minutos' }, when: ['play', 'combate'] },
+    bots: BOTS,
+  },
+  pajarosgmo: {
+    map: MAP,
     minutes: { label: 'Duración', values: { 2: '2 minutos', 3: '3 minutos', 5: '5 minutos' } },
     bots: BOTS,
   },

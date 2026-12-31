@@ -6,6 +6,7 @@ import type { Rgb } from './gfx/atmosphere.ts';
 import { drift } from './gfx/particles.ts';
 import type { Volume } from './gfx/post.ts';
 import { at, dye, join, picture, plain, plantMaterial, stone, tube, type Ring } from './gfx/shapes.ts';
+import { CAUSTICS, seaMaterial } from './gfx/water.ts';
 import type { Setting, Stage } from './scene.ts';
 
 /** Banks of mist, sand or snow that drift beside the road. `low` is how high they reach. */
@@ -43,14 +44,6 @@ export const LOOKS: Record<string, Look> = {
 export const settingOf = (id: string): Setting => { const l = LOOKS[id]!; return { weather: l.weather, grade: l.grade, ambient: l.ambient, volume: () => l.mist, surfaces: ['asphalt', 'rock', 'concrete', l.ground, l.second, ...(id === 'costa' ? ['water' as const] : [])], near: 0.4, far: 1400 }; };
 
 const glsl = (c: Rgb) => `vec3(${c.map((v) => v.toFixed(3)).join(', ')})`;
-/** Light gathered by the waves on the bottom of the sea. */
-const CAUSTICS = /* glsl */`
-  float caustics(vec2 p, float t) {
-    vec2 i = p; float c = 1.;
-    for (int n = 0; n < 4; n++) { float k = t * (1. - 3.5 / float(n + 1)); i = p + vec2(cos(k - i.x) + sin(k + i.y), sin(k - i.y) + cos(k + i.x)); c += 1. / length(vec2(p.x / (sin(i.x + k) / .005), p.y / (cos(i.y + k) / .005))); }
-    c = 1.17 - pow(c / 4., 1.4); return pow(abs(c), 8.);
-  }`;
-
 /** The ground: two surfaces and rock, mixed by height, slope and noise. Rock is painted from three sides, so that cliffs do not stretch it. */
 function landMaterial(stage: Stage, look: Look, id: string): THREE.MeshStandardMaterial {
   const { bake, time } = stage;
@@ -125,50 +118,7 @@ function sea(stage: Stage, land: Land): THREE.Mesh {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('deep', new THREE.Float32BufferAttribute(deep, 1)); g.setIndex(index);
-  const { sky, bake, time } = stage;
-  const power = 20 * LOOKS.costa!.weather.power;
-  const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, fog: true, side: THREE.DoubleSide,
-    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...bake.noise, uTime: time, uSky: { value: sky.cube }, uRipple: { value: bake.surface('water').normal }, uSun: { value: sky.sun }, uLight: { value: new THREE.Vector3(sky.light.r, sky.light.g, sky.light.b).multiplyScalar(power) } },
-    vertexShader: /* glsl */`
-      attribute float deep; uniform float uTime; varying float vDeep; varying vec3 vAt; varying vec3 vN; varying float vCrest;
-      #include <fog_pars_vertex>
-      void wave(vec2 dir, float len, float tall, vec2 p, float k, inout vec3 move, inout vec3 n) {
-        float q = 6.28318 / len, a = tall * k, f = q * (dot(dir, p) - sqrt(9.8 / q) * uTime * .8); float s = sin(f), c = cos(f);
-        move += vec3(dir.x * a * c * 1.1, a * s, dir.y * a * c * 1.1); n -= vec3(dir.x * q * a * c, q * a * s * 1.1, dir.y * q * a * c);
-      }
-      void main() {
-        vec3 p = position, move = vec3(0.), n = vec3(0., 1., 0.); float k = smoothstep(-.2, 5., deep);
-        wave(normalize(vec2(1., .25)), 23., .34, p.xz, k, move, n); wave(normalize(vec2(1., -.4)), 14., .2, p.xz, k, move, n); wave(normalize(vec2(.7, .8)), 8.5, .1, p.xz, k, move, n); wave(normalize(vec2(1., .05)), 5.2, .06, p.xz, k, move, n);
-        p += move; vDeep = deep + move.y; vCrest = move.y; vAt = p; vN = n; vec4 mvPosition = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mvPosition;
-        #include <fog_vertex>
-      }`,
-    fragmentShader: /* glsl */`
-      precision highp int; uniform float uTime; uniform samplerCube uSky; uniform sampler2D uRipple; uniform vec3 uSun, uLight; varying float vDeep; varying vec3 vAt; varying vec3 vN; varying float vCrest; ${READY}
-      #include <common>
-      #include <fog_pars_fragment>
-      void main() {
-        if (vDeep < 0.) discard;
-        vec3 eye = normalize(cameraPosition - vAt); float far = length(cameraPosition - vAt); vec2 p = vAt.xz;
-        vec2 r = (texture2D(uRipple, p * .043 + uTime * vec2(.012, .007)).xy + texture2D(uRipple, p.yx * .11 - uTime * vec2(.016, .021)).xy + texture2D(uRipple, p * .31 + uTime * vec2(-.03, .04)).xy * .7) - 1.35;
-        vec3 n = normalize(vN + vec3(r.x, 0., r.y) * mix(.75, .22, smoothstep(20., 260., far)));
-        float view = max(.02, dot(n, eye)); float fresnel = .02 + .98 * pow(1. - view, 5.);
-        vec3 back = reflect(-eye, n); back.y = abs(back.y); vec3 sky = textureLod(uSky, back, 1.5).rgb; sky = min(sky, vec3(4.));
-        // What is left of the light after crossing the water, and the color of the water itself.
-        float path = vDeep / max(.25, eye.y * .75 + .25); vec3 left = exp(-path * vec3(.42, .13, .10));
-        vec3 body = mix(vec3(.012, .16, .19), vec3(.004, .05, .105), smoothstep(0., 9., vDeep)) * (uLight * max(.15, uSun.y) * .5 + .25);
-        body += vec3(.02, .22, .17) * uLight * .16 * smoothstep(.05, .55, vCrest) * pow(max(0., dot(-eye, uSun)), 2.);
-        vec3 half_ = normalize(eye + uSun); float glint = pow(max(0., dot(n, half_)), 900.) * 60. + pow(max(0., dot(n, half_)), 120.) * 1.6;
-        float gone = 1. - (left.g + left.b) * .5; float a = max(gone, fresnel); vec3 color = mix(body, sky, fresnel / max(a, .001)) + uLight * glint * fresnel * 1.4;
-        // Foam: lines that come in to the shore, and the crests of the open sea.
-        float lace = cloudy(p * .035 + r * .02); float line = sin(vDeep * 5.2 + uTime * .9 + lace * 7.) * .5 + .5;
-        float foam = smoothstep(.62, .3, vDeep + (lace - .5) * .9) + smoothstep(1.9, .3, vDeep) * smoothstep(.72, .95, line) * smoothstep(.42, .6, lace) + smoothstep(.34, .6, vCrest) * smoothstep(.5, .68, lace);
-        foam = clamp(foam, 0., 1.) * smoothstep(.35, .55, cloudy2(p * .19 + r * .05) + foam * .22);
-        color = mix(color, uLight * .24 + .22, foam); a = max(a, foam * .92);
-        gl_FragColor = vec4(color, a);
-        #include <fog_fragment>
-      }`,
-  });
+  const m = seaMaterial(stage, LOOKS.costa!.weather.power);
   const mesh = new THREE.Mesh(g, m);
   mesh.renderOrder = 1; mesh.frustumCulled = false;
   return mesh;

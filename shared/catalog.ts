@@ -12,6 +12,9 @@ export const CATALOG: Record<string, CatalogEntry> = {
   // These live inside manuGames (see server/arcade).
   kartgmo: { seats: 6, reports: true },
   golgmo: { seats: 6, reports: true },
+  basketgmo: { seats: 6, reports: true },
+  avionesgmo: { seats: 6, reports: true },
+  pajarosgmo: { seats: 6, reports: true },
   bloquesgmo: { seats: 6, reports: true },
   mesagmo: { seats: 8, reports: true },
 };
