@@ -242,9 +242,13 @@ export default function Aviones() {
       const [ex, ey] = [mid.x, mid.y];
       mid.applyMatrix4(camera.projectionMatrix);
       let [px, py] = behind ? [ex * 1e3, ey * 1e3 || -1] : [mid.x, mid.y];
-      const over = Math.max(Math.abs(px) / (1 - 70 / w), Math.abs(py) / (1 - 130 / h));
+      const over = Math.max(Math.abs(px) / (1 - 96 / w), Math.abs(py) / (1 - 130 / h));
       const out = behind || over > 1;
-      if (out && edge) { px /= over; py /= over; }
+      if (out && edge) {
+        px /= over; py /= over;
+        // The corners above are for the numbers and the map.
+        if (py > 0) py = Math.min(py, 1 - (Math.abs(px) * w > w - 460 ? 500 : 130) / h);
+      }
       el.style.transform = `translate(${((px * 0.5 + 0.5) * w).toFixed(1)}px, ${((0.5 - py * 0.5) * h).toFixed(1)}px)`;
       if (edge) (el.firstElementChild as SVGElement).style.transform = out ? `rotate(${(Math.atan2(px * w, py * h) * 57.2958 - 180).toFixed(0)}deg)` : 'none';
       return !out;
@@ -341,7 +345,7 @@ export default function Aviones() {
       const fov = (tall ? 76 : 62) + (CALM ? 0 : Math.max(0, speed - 34) * 0.62);
       camera.fov += (fov - camera.fov) * ease(5);
       camera.updateProjectionMatrix(); camera.updateMatrixWorld();
-      stage.post.speed = CALM ? 0 : Math.max(0, Math.min(1, (speed - 42) / 16));
+      stage.post.speed = CALM ? 0 : Math.max(0, Math.min(1, (speed - 42) / 16)) * 0.55;
 
       // Where to go: the ring that comes next, or the nearest rival.
       const count = view === me && mine ? mine.rings : race ? b.p[view]![8] : 0;
