@@ -14,10 +14,14 @@ const SCREENS = {
   basketgmo: lazy(() => import('./Basket.tsx')),
   avionesgmo: lazy(() => import('./Aviones.tsx')),
   pajarosgmo: lazy(() => import('./Pajaros.tsx')),
+  bicigmo: lazy(() => import('./Bici.tsx')),
+  motogmo: lazy(() => import('./Moto.tsx')),
+  patinetagmo: lazy(() => import('./Patineta.tsx')),
+  robogmo: lazy(() => import('./Robo.tsx')),
   bloquesgmo: lazy(() => import('./Bloques.tsx')),
   mesagmo: lazy(() => import('./Mesa.tsx')),
 };
-const NAMES: Record<ArcadeId, string> = { kartgmo: 'kartGMO', golgmo: 'golGMO', basketgmo: 'basketGMO', avionesgmo: 'avionesGMO', pajarosgmo: 'pajarosGMO', bloquesgmo: 'bloquesGMO', mesagmo: 'mesaGMO' };
+const NAMES: Record<ArcadeId, string> = { kartgmo: 'kartGMO', golgmo: 'golGMO', basketgmo: 'basketGMO', avionesgmo: 'avionesGMO', pajarosgmo: 'pajarosGMO', bicigmo: 'biciGMO', motogmo: 'motoGMO', patinetagmo: 'patinetaGMO', robogmo: 'roboGMO', bloquesgmo: 'bloquesGMO', mesagmo: 'mesaGMO' };
 const touch = matchMedia('(pointer: coarse)').matches;
 const HELP: Record<ArcadeId, () => string[]> = {
   kartgmo: () => touch
@@ -35,6 +39,18 @@ const HELP: Record<ArcadeId, () => string[]> = {
   pajarosgmo: () => touch
     ? ['Planea con el dedo en la mitad izquierda. Bajar da velocidad.', 'Aletear te sube y te cansa; descansa planeando o busca las corrientes de aire.', 'Pesca al ras del mar y lleva los peces a tu nido. Toca a un rival para quitarle los suyos.']
     : ['Flechas o WASD para planear. Bajar da velocidad.', 'Espacio aletea: te sube y te cansa. Descansa planeando o busca las corrientes de aire.', 'Pesca al ras del mar y lleva los peces a tu nido. Toca a un rival para quitarle los suyos.'],
+  bicigmo: () => touch
+    ? ['Dirígela con los botones de la izquierda. Pedalea sola.', 'Correr gasta energía, que vuelve al soltar. Detrás de otra bici te cansas menos.', 'Frena antes de las curvas cerradas y salta en las rampas.']
+    : ['Flechas o WASD para manejar.', 'Espacio para correr: gasta energía, que vuelve al soltar. Detrás de otra bici te cansas menos.', 'Frena antes de las curvas cerradas y salta en las rampas.'],
+  motogmo: () => touch
+    ? ['La moto acelera sola. Dirígela con los botones de la izquierda.', 'Turbo gasta la carga, que se llena con las piruetas.', 'En el aire, mantén Frenar para dar la vuelta. Cae derecho o te caes.']
+    : ['Flechas o WASD para manejar.', 'Espacio para el turbo, que se llena con las piruetas.', 'En el aire, mantén abajo para dar la vuelta. Cae derecho o te caes.'],
+  patinetagmo: () => touch
+    ? ['Dirígela con el dedo en la mitad izquierda.', 'Saltar te sube a los tubos; Truco gira la tabla en el aire.', 'Junta trucos sin caerte para multiplicar los puntos.']
+    : ['Flechas o WASD para patinar.', 'Espacio para saltar y subirte a los tubos; E para girar la tabla en el aire.', 'Junta trucos sin caerte para multiplicar los puntos.'],
+  robogmo: () => touch
+    ? ['Muévete con el dedo en la mitad izquierda. Mantén Disparar: apunta solo al más cercano.', 'Esquivar te quita de en medio.', 'Pulso, cuando está cargado, empuja a todos los de cerca.']
+    : ['WASD o flechas para moverte y el ratón para apuntar.', 'Clic o Espacio para disparar y Mayús para esquivar.', 'E lanza el pulso, cuando está cargado: empuja a todos los de cerca.'],
   bloquesgmo: () => ['Arrastra las piezas al tablero.', 'Las filas y columnas completas desaparecen. Varias a la vez valen mucho más.', 'Todos reciben las mismas piezas. Gana quien haga más puntos.'],
   mesagmo: () => [],
 };
@@ -161,7 +177,7 @@ function Results({ room }: { room: RoomView }) {
 }
 
 /** The games that are drawn in 3D. */
-const SOLID: readonly ArcadeId[] = ['kartgmo', 'golgmo', 'basketgmo', 'avionesgmo', 'pajarosgmo'];
+const SOLID: readonly ArcadeId[] = ['kartgmo', 'golgmo', 'basketgmo', 'avionesgmo', 'pajarosgmo', 'bicigmo', 'motogmo', 'patinetagmo', 'robogmo'];
 function Graphics({ value, on }: { value: Choice; on: (choice: Choice) => void }) {
   return (
     <label className="graphics"><span>Gráficos</span>
@@ -179,7 +195,7 @@ export function ArcadeApp({ game }: { game: ArcadeId }) {
   const [graphics, setGraphics] = useState(choiceOf);
   useEffect(() => { document.title = `${NAMES[game]} · manuGames`; }, [game]);
   // The 3D is got ready while people wait, once they stop changing the settings.
-  const place = room?.phase === 'lobby' && SOLID.includes(game) ? room.options.track ?? room.options.map ?? 'field' : null;
+  const place = room?.phase === 'lobby' && SOLID.includes(game) ? room.options.track ?? room.options.map ?? room.options.park ?? room.options.arena ?? 'field' : null;
   const [warming, setWarming] = useState(false);
   const turn = useRef(0);
   useEffect(() => {
@@ -188,7 +204,7 @@ export function ArcadeApp({ game }: { game: ArcadeId }) {
     setWarming(true);
     const mine = ++turn.current;
     const wait = setTimeout(() => {
-      void import('./warm.ts').then(({ warm }) => warm(game, { track: place, map: place }, () => off)).finally(() => { if (!off) setWarming(false); });
+      void import('./warm.ts').then(({ warm }) => warm(game, { track: place, map: place, park: place, arena: place }, () => off)).finally(() => { if (!off) setWarming(false); });
     }, 900);
     // If the match starts first, what is half done ends anyway, and then the match opens.
     return () => { off = true; clearTimeout(wait); void import('./warm.ts').then(({ warmed }) => warmed()).finally(() => { if (turn.current === mine) setWarming(false); }); };

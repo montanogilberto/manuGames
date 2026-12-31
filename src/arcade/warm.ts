@@ -35,4 +35,8 @@ const FILLS: Partial<Record<ArcadeId, (options: Options) => Promise<Fill>>> = {
   basketgmo: async () => (await import('./basketScene.ts')).fill(),
   avionesgmo: async (o) => (await import('./avionesScene.ts')).fill(o.map as MapId),
   pajarosgmo: async (o) => (await import('./pajarosScene.ts')).fill(o.map as MapId),
+  bicigmo: async (o) => (await import('./rideScene.ts')).fill('bici', o),
+  motogmo: async (o) => (await import('./rideScene.ts')).fill('moto', o),
+  patinetagmo: async (o) => (await import('./skateScene.ts')).fill(o),
+  robogmo: async (o) => (await import('./roboScene.ts')).fill(o),
 };

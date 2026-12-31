@@ -1,30 +1,37 @@
-/** Tracks and driving of kartGMO. The page and the server run the same `drive`, so each player sees their own kart answer at once. */
+/** Tracks of every racing game, and driving of kartGMO. The page and the server run the same `drive`, so each player sees their own kart answer at once. */
 export const STEP = 1 / 60;
 /** Steps between one snapshot and the next. */
 export const SEND_EVERY = 3;
 export const SEATS = 6;
 export const COUNTDOWN_MS = 4000;
 /** Meters between the points of the center line. */
-const GAP = 2;
+export const GAP = 2;
 /** Grass between the road and the wall. */
 export const SHOULDER = 5;
 
+/** The three kinds of land. Several tracks share one, with its light and its plants. */
+export type Biome = 'costa' | 'desierto' | 'nieve';
 export interface Track {
-  id: string; half: number; n: number; x: number[]; z: number[]; /** Direction of the road at each point. */ a: number[];
+  id: string; name: string; land: Biome; /** There is sea to the west of it. */ water: boolean; /** Ramps, for the games that jump. */ ramps: { i: number; lat: number }[]; half: number; n: number; x: number[]; z: number[]; /** Direction of the road at each point. */ a: number[];
   pads: { i: number; lat: number }[]; boxes: { x: number; z: number }[];
 }
 
-const SHAPES: Record<string, { half: number; points: [number, number][]; pads: [number, number][]; boxes: number[] }> = {
-  costa: { half: 8, points: [[0, 0], [0, 60], [10, 115], [60, 135], [110, 110], [105, 60], [70, 30], [75, -15], [115, -50], [90, -95], [35, -90], [5, -50]], pads: [[.09, 0], [.47, -3], [.86, 2]], boxes: [.16, .42, .66, .92] },
-  desierto: { half: 7.5, points: [[0, 0], [0, 80], [-35, 120], [-85, 105], [-80, 55], [-125, 30], [-175, 60], [-205, 15], [-180, -45], [-120, -40], [-85, -85], [-30, -75], [0, -40]], pads: [[.07, 0], [.36, 3], [.62, -3], [.9, 0]], boxes: [.13, .33, .55, .78] },
-  nieve: { half: 7, points: [[0, 0], [0, 55], [40, 85], [35, 135], [80, 165], [130, 140], [125, 90], [165, 60], [160, 5], [115, -10], [95, 30], [55, 15], [50, -35], [15, -50]], pads: [[.06, 0], [.4, 2], [.7, -2]], boxes: [.12, .34, .52, .8] },
+/** To add a track, add it here and in the settings of the games that use it (protocol.ts). With `water`, no road goes west of x = -5. */
+const SHAPES: Record<string, { name: string; land: Biome; water?: boolean; ramps?: [number, number][]; half: number; points: [number, number][]; pads: [number, number][]; boxes: number[] }> = {
+  costa: { name: 'Costa', land: 'costa', water: true, half: 8, points: [[0, 0], [0, 60], [10, 115], [60, 135], [110, 110], [105, 60], [70, 30], [75, -15], [115, -50], [90, -95], [35, -90], [5, -50]], pads: [[.09, 0], [.47, -3], [.86, 2]], boxes: [.16, .42, .66, .92] },
+  desierto: { name: 'Desierto', land: 'desierto', half: 7.5, points: [[0, 0], [0, 80], [-35, 120], [-85, 105], [-80, 55], [-125, 30], [-175, 60], [-205, 15], [-180, -45], [-120, -40], [-85, -85], [-30, -75], [0, -40]], pads: [[.07, 0], [.36, 3], [.62, -3], [.9, 0]], boxes: [.13, .33, .55, .78] },
+  nieve: { name: 'Nieve', land: 'nieve', half: 7, points: [[0, 0], [0, 55], [40, 85], [35, 135], [80, 165], [130, 140], [125, 90], [165, 60], [160, 5], [115, -10], [95, 30], [55, 15], [50, -35], [15, -50]], pads: [[.06, 0], [.4, 2], [.7, -2]], boxes: [.12, .34, .52, .8] },
+  bahia: { name: 'Bahía', land: 'costa', water: true, half: 8, points: [[0, 0], [0, 70], [15, 130], [70, 155], [120, 130], [118, 80], [160, 50], [205, 70], [240, 30], [215, -35], [160, -40], [120, -85], [60, -95], [15, -60]], pads: [[.2, 2], [.55, -2], [.93, 0]], boxes: [.1, .33, .6, .84], ramps: [[.074, 0], [.312, -2], [.436, 2], [.722, 0]] },
+  canon: { name: 'Cañón', land: 'desierto', water: true, half: 8, points: [[0, 0], [0, 80], [20, 140], [75, 165], [112, 122], [80, 75], [105, 28], [158, 50], [175, 115], [225, 130], [250, 70], [215, 5], [150, -25], [120, -75], [50, -80], [10, -45]], pads: [[.12, 0], [.5, 3], [.8, -3]], boxes: [.17, .4, .58, .9], ramps: [[.04, 0], [.275, 2], [.451, 0], [.719, -2]] },
+  fiordo: { name: 'Fiordo', land: 'nieve', water: true, half: 7.5, points: [[0, 0], [0, 65], [35, 110], [95, 115], [128, 72], [95, 28], [125, -15], [172, 15], [190, 70], [235, 55], [240, -15], [190, -60], [120, -72], [75, -105], [25, -75]], pads: [[.16, -2], [.52, 2]], boxes: [.09, .36, .64, .88], ramps: [[.05, 0], [.271, 2], [.454, -2], [.733, 0]] },
 };
+export const TRACK_NAMES: Record<string, string> = Object.fromEntries(Object.entries(SHAPES).map(([id, { name }]) => [id, name]));
 
-const mod = (v: number, n: number) => ((v % n) + n) % n;
+export const mod = (v: number, n: number) => ((v % n) + n) % n;
 export const turnTo = (from: number, to: number): number => mod(to - from + Math.PI, 2 * Math.PI) - Math.PI;
 
 function build(id: string): Track {
-  const { half, points, pads, boxes } = SHAPES[id]!;
+  const { name, land, water = false, ramps = [], half, points, pads, boxes } = SHAPES[id]!;
   const dense: [number, number][] = [];
   points.forEach((p1, i) => {
     const at = (k: number) => points[mod(i + k, points.length)]!;
@@ -51,7 +58,7 @@ function build(id: string): Track {
     x.push(p[0] + (q[0] - p[0]) * f); z.push(p[1] + (q[1] - p[1]) * f);
   }
   const a = x.map((_, i) => Math.atan2(x[(i + 1) % n]! - x[mod(i - 1, n)]!, z[(i + 1) % n]! - z[mod(i - 1, n)]!));
-  const track: Track = { id, half, n, x, z, a, pads: pads.map(([f, lat]) => ({ i: Math.round(f * n), lat })), boxes: [] };
+  const track: Track = { id, name, land, water, ramps: ramps.map(([f, lat]) => ({ i: Math.round(f * n), lat })), half, n, x, z, a, pads: pads.map(([f, lat]) => ({ i: Math.round(f * n), lat })), boxes: [] };
   track.boxes = boxes.flatMap((f) => [-0.6, -0.2, 0.2, 0.6].map((s) => spot(track, Math.round(f * n), s * half)));
   return track;
 }
@@ -138,7 +145,8 @@ export function drive(k: Kart, [steer, gas, brake, use]: Input, track: Track): I
 }
 
 /** Finds the nearest point of the road, counts the distance and keeps the kart inside the walls. */
-export function settle(k: Kart, track: Track): void {
+export type Rolling = Pick<Kart, 'x' | 'z' | 'vx' | 'vz' | 'at' | 'run' | 'lat'>;
+export function settle(k: Rolling, track: Track): void {
   let best = 0;
   let near = Infinity;
   for (let d = -5; d <= 5; d++) {

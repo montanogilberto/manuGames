@@ -20,6 +20,10 @@ import kartNieve from './assets/arcade/kart-nieve.jpg';
 import loteriaCover from './assets/arcade/loteria.jpg';
 import memoramaCover from './assets/arcade/memorama.jpg';
 import pajarosCover from './assets/arcade/pajaros.jpg';
+import biciCover from './assets/arcade/bici.jpg';
+import motoCover from './assets/arcade/moto.jpg';
+import patinetaCover from './assets/arcade/patineta.jpg';
+import roboCover from './assets/arcade/robo.jpg';
 import alien from './assets/worlds/alien.jpg';
 import beach from './assets/worlds/beach.jpg';
 import city from './assets/worlds/city.jpg';
@@ -208,6 +212,54 @@ export const GAMES: Game[] = [
     tags: ['aventura', 'online', 'solo'],
     cover: pajarosCover,
     ...here('pajarosgmo'),
+    modes: [],
+  },
+  {
+    id: 'bicigmo',
+    name: 'biciGMO',
+    tagline: 'Carreras de bici junto al mar',
+    about: 'Dosifica tu energía, ponte detrás de otra bici para cansarte menos y salta en las rampas. Seis rutas de costa, desierto y nieve.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['carreras', 'online', 'solo'],
+    cover: biciCover,
+    ...here('bicigmo'),
+    modes: [],
+  },
+  {
+    id: 'motogmo',
+    name: 'motoGMO',
+    tagline: 'Motos, rampas y vueltas en el aire',
+    about: 'Acelera, salta y da vueltas en el aire para llenar el turbo. Cae derecho y llega antes que los demás.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['carreras', 'online', 'solo'],
+    cover: motoCover,
+    ...here('motogmo'),
+    modes: [],
+  },
+  {
+    id: 'patinetagmo',
+    name: 'patinetaGMO',
+    tagline: 'Trucos en parques junto al agua',
+    about: 'Salta, gira la tabla y deslízate por los tubos. Junta trucos sin caerte y haz más puntos que nadie antes de que acabe el tiempo.',
+    players: '1 a 6 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['deportes', 'online', 'solo'],
+    cover: patinetaCover,
+    ...here('patinetagmo'),
+    modes: [],
+  },
+  {
+    id: 'robogmo',
+    name: 'roboGMO',
+    tagline: 'Robots contra oleadas, o todos contra todos',
+    about: 'Controla un robot, esquiva y dispara. Defiende la arena con tus amigos contra las oleadas y su coloso, o a ver quién queda en pie.',
+    players: '1 a 4 jugadores',
+    devices: 'Computadora y teléfono',
+    tags: ['aventura', 'online', 'solo'],
+    cover: roboCover,
+    ...here('robogmo'),
     modes: [],
   },
   {
