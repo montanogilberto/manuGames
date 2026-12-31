@@ -1,0 +1,27 @@
+/* pajarosGMO */
+.fishing { width: 190px; }
+.fishing .points { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; white-space: nowrap; }
+.fishing .power { height: 10px; margin: 6px 0 4px; border-radius: 5px; overflow: hidden; background: #fff3; }
+.fishing .power i { display: block; height: 100%; border-radius: 5px; background: #4fd08a; transform-origin: left; }
+.fishing .power[data-low] i { background: #ff7a5c; }
+.fishing .catch { display: flex; gap: 6px; }
+.fishing .catch svg { width: 34px; height: 20px; fill: #fff3; } .fishing .catch [data-on] { fill: #d4ecf8; } .fishing .catch [data-on='oro'] { fill: #ffc93c; }
+.fishing .full { color: var(--star); }
+.ranks { top: 188px; left: max(12px, env(safe-area-inset-left)); width: 190px; margin: 0; padding: 6px 12px; list-style: none; border-radius: var(--r); background: #14171c99; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.ranks li { display: flex; align-items: center; gap: 8px; line-height: 1.6; } .ranks li[data-me] { color: var(--star); }
+.ranks i { flex: none; width: 10px; height: 10px; border-radius: 50%; } .ranks span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map.sky { border-radius: 50%; overflow: hidden; height: auto; aspect-ratio: 1; border: 2px solid #fff6; background: #14171c80; }
+.map.sky circle { stroke-width: 6; stroke: #14171c; } .map.sky .me { fill: #fff; stroke: #14171c; stroke-width: 6; }
+.map.sky .home { fill: none; stroke-width: 9; } .map.sky .shoal { fill: #bfeaff; stroke: none; } .map.sky .shoal[data-gold] { fill: #ffc93c; } .map.sky .warm { fill: none; stroke: #fff9; stroke-width: 5; stroke-dasharray: 12 9; }
+.mark { top: 0; left: 0; display: flex; flex-direction: column; align-items: center; width: 0; pointer-events: none; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px #000; white-space: nowrap; will-change: transform; }
+.mark[hidden] { display: none; }
+.mark b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 2px solid #fff; background: #14171cb8; }
+.mark svg { width: 22px; height: 18px; fill: #d4ecf8; } .mark[data-kind='oro'] svg { fill: #ffc93c; } .mark[data-kind='nido'] svg { fill: #ffe2a6; }
+.mark i { position: absolute; top: 17px; width: 0; height: 0; } .mark i::after { content: ''; position: absolute; left: 21px; top: -7px; border: 7px solid transparent; border-left-color: #fff; }
+.mark[data-weak] { opacity: .5; }
+.mark:not([data-out]) i { display: none; }
+.tidings { top: 21%; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90%; padding: 6px 18px; border-radius: 18px; background: #14171cd0; font-size: 19px; font-weight: 800; text-align: center; pointer-events: none; animation: pop .25s; }
+.tidings[data-kind='good'] { color: #8ff0b8; } .tidings[data-kind='gold'] { color: var(--star); } .tidings[data-kind='bad'] { color: #ff9d88; }
+@media (max-width: 860px), (max-height: 520px) { .ranks { display: none; } }
+@media (max-width: 480px) { .fishing { width: 150px; } .fishing .catch svg { width: 28px; height: 17px; } .tidings { font-size: 16px; } .map.sky { width: 104px; } }
+@media (prefers-reduced-motion: reduce) { .tidings { animation: none; } }
