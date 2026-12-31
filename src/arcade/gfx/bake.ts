@@ -82,7 +82,7 @@ const SURFACES = {
 export type Surface = keyof typeof SURFACES;
 export interface Maps { /** Color, in sRGB. */ map: THREE.Texture; /** Direction of the surface, and its height in alpha. */ normal: THREE.Texture; /** Occlusion, roughness and metal, in the order three.js reads them. */ orm: THREE.Texture }
 
-const TRIANGLE = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+export const TRIANGLE = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
 const FLAT = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 export const SCREEN_VERTEX = /* glsl */`varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }`;
 /** Covers a whole target with one shader. */
@@ -95,8 +95,8 @@ export function fill(renderer: THREE.WebGLRenderer, material: THREE.ShaderMateri
   renderer.setRenderTarget(before);
 }
 
-/** Starts compiling without waiting, so that several are done at the same time. The target only says that it is not the screen. */
-export function early(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, ...objects: THREE.Object3D[]): void {
+/** Starts compiling without waiting, so that several are done at the same time. The target only says whether it is the screen (null). */
+export function early(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null, ...objects: THREE.Object3D[]): void {
   const before = renderer.getRenderTarget();
   renderer.setRenderTarget(target);
   for (const o of objects) renderer.compile(o, FLAT);
@@ -104,7 +104,8 @@ export function early(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTa
 }
 
 const flat = (uniforms: Record<string, THREE.IUniform>, code: string) => new THREE.ShaderMaterial({ vertexShader: SCREEN_VERTEX, depthTest: false, depthWrite: false, uniforms, fragmentShader: `precision highp int; varying vec2 vUv; ${code}` });
-export function baker(renderer: THREE.WebGLRenderer, size: number) {
+/** `coming`: the surfaces that will be asked for, to compile them together. */
+export function baker(renderer: THREE.WebGLRenderer, size: number, coming: readonly Surface[]) {
   const done = new Map<Surface, Maps>();
   const targets: THREE.WebGLRenderTarget[] = [];
   const cloudy = new THREE.WebGLRenderTarget(512, 512, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
@@ -114,7 +115,10 @@ export function baker(renderer: THREE.WebGLRenderer, size: number) {
     void main() { gl_FragColor = vec4(normalize(vec3(vec2(at(-1., 0.) - at(1., 0.), at(0., -1.) - at(0., 1.)) * uBump, 1.)) * .5 + .5, clamp(at(0., 0.), 0., 1.)); }`);
   const shaded = flat({ uRaw: { value: null } }, `uniform sampler2D uRaw; void main() { vec2 c = texture2D(uRaw, vUv).rg; float a = 0.; for (int i = 0; i < 8; i++) { float t = float(i) * .7854; a += texture2D(uRaw, vUv + vec2(cos(t), sin(t)) * .008).r; }
     gl_FragColor = vec4(clamp(1. - (a / 8. - c.r) * 1.4, .35, 1.), clamp(c.g, 0., 1.), 0., 1.); }`);
-  early(renderer, cloudy, ...[lumps, facing, shaded].map((m) => new THREE.Mesh(TRIANGLE, m)));
+  const maker = (name: Surface) => flat({ uColor: { value: 0 } }, `${NOISE} uniform float uColor; void surface(vec2 uv, out float h, out vec3 color, out float rough) { ${SURFACES[name].code} }
+    void main() { float h, r; vec3 c; surface(vUv, h, c, r); gl_FragColor = uColor > .5 ? vec4(c, 1.) : vec4(h, r, 0., 1.); }`);
+  const makers = new Map(coming.map((name) => [name, maker(name)]));
+  early(renderer, cloudy, ...[lumps, facing, shaded, ...makers.values()].map((m) => new THREE.Mesh(TRIANGLE, m)));
   targets.push(cloudy);
   const rand = randomOf(9);
   const cube = new THREE.Data3DTexture(Uint8Array.from({ length: 32 ** 3 }, () => rand() * 256), 32, 32, 32);
@@ -125,19 +129,18 @@ export function baker(renderer: THREE.WebGLRenderer, size: number) {
     surface(name: Surface): Maps {
       const old = done.get(name);
       if (old) return old;
-      const { bump, code } = SURFACES[name];
+      const { bump } = SURFACES[name];
       const pass = (material: THREE.ShaderMaterial, options: THREE.RenderTargetOptions) => {
         const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, ...options });
         fill(renderer, material, target);
         return target;
       };
       const fine: THREE.RenderTargetOptions = { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) };
-      const uColor = { value: 0 };
-      const made = flat({ uColor }, `${NOISE} uniform float uColor; void surface(vec2 uv, out float h, out vec3 color, out float rough) { ${code} }
-        void main() { float h, r; vec3 c; surface(vUv, h, c, r); gl_FragColor = uColor > .5 ? vec4(c, 1.) : vec4(h, r, 0., 1.); }`);
+      const made = makers.get(name) ?? maker(name);
+      makers.delete(name);
       // First its height and roughness; from those come the light it lets in and the way each point faces.
       const raw = pass(made, { type: THREE.HalfFloatType });
-      uColor.value = 1;
+      made.uniforms.uColor!.value = 1;
       // Colors are written in linear light: the card turns them to sRGB, and back when they are read.
       const map = pass(made, { ...fine, colorSpace: THREE.SRGBColorSpace });
       made.dispose();
@@ -149,7 +152,7 @@ export function baker(renderer: THREE.WebGLRenderer, size: number) {
       done.set(name, maps);
       return maps;
     },
-    dispose() { for (const t of targets) t.dispose(); cube.dispose(); facing.dispose(); shaded.dispose(); },
+    dispose() { for (const t of targets) t.dispose(); for (const m of makers.values()) m.dispose(); cube.dispose(); facing.dispose(); shaded.dispose(); },
   };
 }
 export type Baker = ReturnType<typeof baker>;

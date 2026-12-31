@@ -42,6 +42,16 @@ kartGMO, golGMO, bloquesGMO y mesaGMO (lotería, memorama y damas) viven aquí m
 
 Para agregar otro: sus opciones en `SETTINGS` ([`protocol.ts`](shared/arcade/protocol.ts)), un `Kind` en [`kinds.ts`](server/arcade/kinds.ts), su pantalla en `SCREENS` ([`ArcadeApp.tsx`](src/arcade/ArcadeApp.tsx)), y su entrada en `shared/catalog.ts` y `src/games.ts` con `...here('id')`.
 
+### Gráficos de kartGMO y golGMO
+
+Todo se genera en el dispositivo: no se descarga ningún modelo, textura ni cielo. Los gráficos nunca cambian el juego; quien decide sigue siendo el servidor.
+
+- `src/arcade/scene.ts` arma lo que comparten los dos juegos. En `src/arcade/gfx/` están el cielo y la niebla (`atmosphere.ts`, `sky.ts`), las texturas PBR (`bake.ts`), las partículas (`particles.ts`), la imagen final (`post.ts`), las formas (`shapes.ts`) y los niveles (`quality.ts`).
+- Las pistas están en `kartWorld.ts`, los karts en `kartScene.ts`, el estadio en `stadium.ts` y los jugadores en `footballer.ts`. El relieve sale de `shared/arcade/land.ts` y es igual para todos.
+- Hay tres niveles: Bajos, Medios y Altos. En Automáticos se elige según el dispositivo. Si el juego va lento, baja primero la resolución y luego quita efectos; cuando se recupera, vuelve a subir.
+- La primera vez, el navegador tiene que compilar los shaders. Por eso la sala los prepara mientras se espera (`warm.ts`). Cada material distinto cuesta tiempo: reutiliza los de `shapes.ts` y anota en `surfaces` las texturas que use la escena.
+- Para ver los cuadros por segundo en cualquier dispositivo, agrega `?fps` a la dirección: `/jugar/?fps#kartgmo:costa`.
+
 ## Jugadores en línea
 
 El menú pregunta cada 30 segundos a `GET /api/online` de cada juego, que responde `{ "players": 3 }` (y permite leerlo desde otro sitio con `Access-Control-Allow-Origin: *`). Cuenta a todos los que tienen el juego en pantalla, en cualquier modo: cada página avisa cada 25 segundos con un identificador al azar y deja de contar al cerrarse u ocultarse. Los juegos se ordenan del más jugado al menos jugado. Si un juego no tiene ese endpoint, el menú muestra solo si el servidor responde.

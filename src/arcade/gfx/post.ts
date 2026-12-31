@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { fill, READY, SCREEN_VERTEX, type Baker } from './bake.ts';
+import { early, fill, READY, TRIANGLE, SCREEN_VERTEX, type Baker } from './bake.ts';
 import type { Quality } from './quality.ts';
 
 /** How the final image looks. */
@@ -109,6 +109,9 @@ export function pipeline(renderer: THREE.WebGLRenderer, quality: Quality, grade:
 
   const at = new THREE.Vector3();
   let [w, h] = [1, 1];
+  // Only the ones that this device will use. The last one draws on the screen, which has other colors.
+  early(renderer, bake.blank, ...[quality.ao && aoPass, airPass, quality.rays && raysPass, down, up].flatMap((m) => (m ? new THREE.Mesh(TRIANGLE, m) : [])));
+  early(renderer, null, new THREE.Mesh(TRIANGLE, last));
   return {
     target: scene, time,
     /** From 0 to 1. */ set speed(v: number) { last.uniforms.uSpeed!.value = v; },

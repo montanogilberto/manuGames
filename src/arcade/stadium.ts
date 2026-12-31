@@ -26,6 +26,7 @@ const beams: Volume = {
 };
 /** Just after sunset, with the lights on. */
 export const SETTING: Setting = {
+  surfaces: ['turf'],
   weather: { height: 3.2, turn: 205, haze: 1.3, power: 0.42, clouds: 0.5, fog: 0.0016, thin: 0.03, ground: 0x2c3a2c },
   grade: { exposure: 1.05, saturation: 1.15, contrast: 1.04, dark: [0.93, 0.99, 1.09], light: [1.02, 1, 0.98], bloom: 0.11, glow: 2.4, rays: 0, heat: 0 },
   volume: () => beams, near: 0.5, far: 500, ambient: 1.5, field: [27, 21],
