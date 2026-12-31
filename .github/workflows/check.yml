@@ -1,0 +1,87 @@
+name: Check and deploy manuGames to Azure Web App
+
+# Pull requests: checks only. Push to main: checks, then deploy to production.
+# The deploy is skipped until the repository variable AZURE_WEBAPP_NAME exists.
+#
+# Azure sign-in is passwordless (OIDC): it needs an Azure identity that trusts only this
+# repository's main branch. The AZURE_* secrets are its IDs, not passwords.
+#
+# Web App settings: Web sockets on, exactly ONE instance (the lobby and rooms live in memory),
+#   SCM_DO_BUILD_DURING_DEPLOYMENT=false, TRUST_PROXY=1
+# Every deploy restarts the server and ends the games in progress.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # Azure sign-in
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # One job on purpose, same as fightGMO: passing the zip between jobs needs an artifact
+  # upload, which fails when the account's Actions storage quota is used up.
+  check-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DEPLOY: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_WEBAPP_NAME != '' }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test
+
+      # Includes the type check (tsc && vite build).
+      - run: npm run build
+
+      - name: Package release
+        run: |
+          mkdir release
+          cp -R dist server shared package.json package-lock.json release/
+          rm release/server/*.test.ts
+          cd release && npm ci --omit=dev
+
+      - name: Start the packaged server
+        run: |
+          cd release
+          PORT=8080 npm start &
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/health
+          for page in / /jugar/ /api/arcade/online; do
+            curl --fail --silent --show-error --output /dev/null "http://127.0.0.1:8080$page"
+          done
+
+      - name: Zip release
+        if: env.DEPLOY == 'true'
+        run: cd release && zip -qr ../release.zip .
+
+      - name: Sign in to Azure
+        if: env.DEPLOY == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy to Azure Web App
+        if: env.DEPLOY == 'true'
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          package: release.zip
