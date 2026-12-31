@@ -1,0 +1,2 @@
+# manuGames
+menu all games
