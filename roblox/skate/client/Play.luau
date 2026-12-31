@@ -40,7 +40,7 @@ function Play.new(world: any, map: string, seat: number, nicks: { string }, send
 	local hud = Hud.layer()
 	local TL, TR, T, C, W = Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0.5, 0), Vector2.new(0.5, 0.5), Vector2.new(0, 0.5)
 	local L, R = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
-	local card = Hud.frame(hud, TL, { 0, 0, 20, 16 }, 250, 96)
+	local card = Hud.card(hud, 96)
 	local score = Hud.text(card, TL, { 0, 0, 18, 8 }, 220, 48, "", 42, L, Hud.GOLD, true)
 	local place = Hud.text(card, TL, { 0, 0, 18, 60 }, 220, 24, "", 18, L)
 	local time = Hud.text(hud, T, { 0.5, 0, 0, 12 }, 240, 54, "", 46, nil, nil, true)
@@ -55,11 +55,11 @@ function Play.new(world: any, map: string, seat: number, nicks: { string }, send
 	end
 	local big = Hud.text(hud, C, { 0.5, 0.3, 0, 0 }, 1000, 130, "", 100, nil, Hud.GOLD, true)
 	Hud.outline(big, 6)
-	local combo = Hud.text(hud, C, { 0.5, 0.74, 0, 0 }, 900, 60, "", 48, nil, Hud.GOLD, true)
+	local combo = Hud.text(hud, C, { 0.5, 0.69, 0, 0 }, 900, 60, "", 48, nil, Hud.GOLD, true)
 	Hud.outline(combo, 4)
-	local line = Hud.text(hud, C, { 0.5, 0.74, 0, 44 }, 900, 30, "", 22)
+	local line = Hud.text(hud, C, { 0.5, 0.69, 0, 44 }, 900, 30, "", 22)
 	Hud.outline(line, 3)
-	local hold = Hud.frame(hud, C, { 0.5, 0.74, 0, 70 }, 0, 6, Hud.GOLD, 0, 3)
+	local hold = Hud.frame(hud, C, { 0.5, 0.69, 0, 70 }, 0, 6, Hud.GOLD, 0, 3)
 	if seat > 0 then
 		Controls.show({ space = "Saltar", use = "Tabla", down = "Freno" })
 	end

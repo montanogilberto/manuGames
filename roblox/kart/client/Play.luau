@@ -33,7 +33,7 @@ function Play.new(world: any, map: string, seat: number, nicks: { string }, send
 	local hud = Hud.layer()
 	local TL, TR, T, C = Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0.5, 0), Vector2.new(0.5, 0.5)
 	local L = Enum.TextXAlignment.Left
-	local card = Hud.frame(hud, TL, { 0, 0, 20, 16 }, 250, 112)
+	local card = Hud.card(hud, 112)
 	local place = Hud.text(card, TL, { 0, 0, 18, 8 }, 90, 66, "", 60, L, Hud.GOLD, true)
 	local lap = Hud.text(card, TL, { 0, 0, 104, 18 }, 140, 26, "", 22, L)
 	local time = Hud.text(card, TL, { 0, 0, 104, 46 }, 140, 26, "", 22, L)

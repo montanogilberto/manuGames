@@ -61,6 +61,10 @@ function Hud.text(parent: Instance, anchor: Vector2, at: At, w: number, h: numbe
 	place(t, parent, anchor, at, w, h)
 	return t
 end
+-- El marcador de cada quien va abajo al centro: arriba a la izquierda lo tapa el chat, y en las esquinas de abajo van los botones para el dedo.
+function Hud.card(parent: Instance, h: number): Frame
+	return Hud.frame(parent, Vector2.new(0.5, 1), { 0.5, 1, 0, -12 }, 250, h)
+end
 -- Letras grandes que se leen sobre cualquier fondo.
 function Hud.outline(t: TextLabel, thick: number)
 	local stroke = Instance.new("UIStroke")
