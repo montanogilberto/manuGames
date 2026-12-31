@@ -27,6 +27,8 @@ export function createStage(host: HTMLElement, { weather, grade, volume, near, f
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = grade.exposure;
   renderer.info.autoReset = false;
+  // Asking for errors makes the page wait for each shader. In development they are still reported.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   host.prepend(renderer.domElement);
 
   installFog(weather);

@@ -1,0 +1,128 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { contact } from './scene.ts';
+
+/** Bones, with their parent and their place in it. */
+const BONES = [
+  ['hips', -1, 0, 1.06, 0], ['chest', 0, 0, 0.3, 0], ['head', 1, 0, 0.5, 0.01],
+  ['armL', 1, -0.33, 0.36, 0], ['foreL', 3, 0, -0.36, 0], ['armR', 1, 0.33, 0.36, 0], ['foreR', 5, 0, -0.36, 0],
+  ['thighL', 0, -0.16, -0.05, 0], ['shinL', 7, 0, -0.45, 0], ['footL', 8, 0, -0.45, 0], ['thighR', 0, 0.16, -0.05, 0], ['shinR', 10, 0, -0.45, 0], ['footR', 11, 0, -0.45, 0],
+] as const;
+type Bone = (typeof BONES)[number][0];
+const at = BONES.reduce<THREE.Vector3[]>((all, [, parent, x, y, z]) => { all.push(new THREE.Vector3(x, y, z).add(all[parent] ?? new THREE.Vector3())); return all; }, []);
+const number = (b: Bone) => BONES.findIndex(([name]) => name === b);
+
+/** Height from the center of a bone, radius to the side, radius to the front, color, and how much of the ring follows the next bone. */
+type Ring = [y: number, r: number, f: number, color: THREE.ColorRepresentation, follow?: number, z?: number, x?: number];
+/** Skin around a line of rings. Near a joint the points follow two bones, so that it bends without breaking. */
+function flesh(bone: Bone, other: Bone, rings: Ring[], sides = 12): THREE.BufferGeometry {
+  const [p, c, si, sw, index]: number[][] = [[], [], [], [], []];
+  const [b, o] = [number(bone), number(other)];
+  const color = new THREE.Color();
+  rings.forEach(([y, r, f, tint, follow = 0, z = 0, x = 0], i) => {
+    color.set(tint);
+    for (let s = 0; s < sides; s++) {
+      const a = (s / sides) * Math.PI * 2;
+      p!.push(at[b]!.x + x + Math.cos(a) * r, at[b]!.y + y, at[b]!.z + z + Math.sin(a) * f);
+      c!.push(color.r, color.g, color.b); si!.push(b, o, 0, 0); sw!.push(1 - follow, follow, 0, 0);
+      if (i) { const [q, n, s2] = [(i - 1) * sides, i * sides, (s + 1) % sides]; index!.push(q + s, q + s2, n + s, q + s2, n + s2, n + s); }
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p!, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c!, 3));
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si!, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw!, 4));
+  g.setIndex(index!);
+  // The rings go down for the limbs and up for the body; the light needs them all to face out.
+  if (rings.at(-1)![0] > rings[0]![0]) g.setIndex(index!.reverse());
+  g.computeVertexNormals();
+  return g;
+}
+function body(shirt: number, skin: number, keeper: boolean, hair: number): THREE.BufferGeometry {
+  const S = new THREE.Color(shirt);
+  const [dark, trim] = [S.clone().multiplyScalar(0.55), new THREE.Color('#f4f5f2')];
+  const shorts = keeper ? new THREE.Color('#1d2229') : trim;
+  const arm = (a: Bone, f: Bone) => [
+    flesh(a, f, [[0.1, 0.01, 0.01, S], [0.08, 0.09, 0.1, S], [0, 0.135, 0.135, S], [-0.14, 0.13, 0.13, S], [-0.21, 0.125, 0.125, trim], [-0.215, 0.09, 0.09, keeper ? S : skin], [-0.3, 0.085, 0.085, keeper ? S : skin, 0.25], [-0.36, 0.082, 0.082, keeper ? S : skin, 0.5], [-0.42, 0.08, 0.08, keeper ? S : skin, 0.8]]),
+    flesh(f, f, [[0.02, 0.08, 0.08, keeper ? S : skin], [-0.12, 0.083, 0.08, keeper ? S : skin], [-0.28, 0.062, 0.06, keeper ? S : skin], ...(keeper ? [[-0.29, 0.1, 0.075, trim], [-0.42, 0.115, 0.07, trim], [-0.48, 0.02, 0.02, trim]] as Ring[] : [[-0.32, 0.055, 0.075, skin], [-0.42, 0.045, 0.075, skin], [-0.47, 0.01, 0.01, skin]] as Ring[])]),
+  ];
+  const leg = (t: Bone, h: Bone, f: Bone) => [
+    flesh(t, h, [[0.1, 0.12, 0.14, shorts, 0], [0, 0.178, 0.185, shorts], [-0.2, 0.185, 0.19, shorts], [-0.27, 0.185, 0.188, S], [-0.275, 0.12, 0.125, skin], [-0.36, 0.108, 0.115, skin, 0.2], [-0.45, 0.1, 0.108, skin, 0.5], [-0.53, 0.098, 0.1, skin, 0.85]]),
+    flesh(h, f, [[-0.03, 0.098, 0.105, skin], [-0.1, 0.1, 0.105, S], [-0.12, 0.112, 0.12, trim, 0, -0.01], [-0.2, 0.112, 0.125, S, 0, -0.018], [-0.33, 0.085, 0.09, S], [-0.44, 0.072, 0.08, S, 0.4]]),
+    flesh(f, f, [[0.05, 0.075, 0.085, '#15181c'], [-0.02, 0.085, 0.13, '#15181c', 0, 0.03], [-0.06, 0.09, 0.185, '#15181c', 0, 0.075], [-0.095, 0.092, 0.2, '#f0d23a', 0, 0.085], [-0.115, 0.085, 0.19, '#f0d23a', 0, 0.085], [-0.116, 0.01, 0.01, '#15181c', 0, 0.08]]),
+  ];
+  return mergeGeometries([
+    flesh('hips', 'chest', [[-0.16, 0.05, 0.05, shorts], [-0.12, 0.24, 0.18, shorts], [0.02, 0.265, 0.19, shorts], [0.07, 0.262, 0.19, S, 0.1], [0.16, 0.262, 0.185, S, 0.4], [0.26, 0.28, 0.19, S, 0.8]], 18),
+    flesh('chest', 'chest', [[-0.05, 0.28, 0.19, S], [0.14, 0.32, 0.205, S], [0.28, 0.335, 0.2, S], [0.38, 0.3, 0.18, S], [0.45, 0.17, 0.14, S], [0.462, 0.125, 0.125, dark], [0.47, 0.09, 0.095, skin], [0.6, 0.085, 0.09, skin]], 18),
+    // Face and hair.
+    flesh('head', 'head', [[0.02, 0.07, 0.08, skin, 0, 0.02], [0.05, 0.135, 0.155, skin, 0, 0.03], [0.14, 0.18, 0.2, skin, 0, 0.02], [0.24, 0.195, 0.215, skin], [0.31, 0.196, 0.215, skin], [0.36, 0.178, 0.2, skin], [0.4, 0.12, 0.14, skin]], 18),
+    flesh('head', 'head', [[0.15, 0.17, 0.13, hair, 0, -0.085], [0.24, 0.206, 0.165, hair, 0, -0.065], [0.33, 0.215, 0.215, hair, 0, -0.025], [0.4, 0.185, 0.2, hair, 0, -0.012], [0.45, 0.11, 0.13, hair, 0, -0.01], [0.465, 0.01, 0.01, hair]], 18),
+    ...[-1, 1].map((s) => flesh('head', 'head', [[0.2, 0.004, 0.004, '#f7f7f7', 0, 0.2, s * 0.07], [0.215, 0.028, 0.02, '#15171a', 0, 0.2, s * 0.07], [0.245, 0.028, 0.02, '#15171a', 0, 0.2, s * 0.07], [0.26, 0.004, 0.004, '#15171a', 0, 0.2, s * 0.07]], 8)),
+    ...arm('armL', 'foreL'), ...arm('armR', 'foreR'), ...leg('thighL', 'shinL', 'footL'), ...leg('thighR', 'shinR', 'footR'),
+  ])!;
+}
+
+/** What the body is doing, for `Footballer.move`. */
+export interface Doing { /** Meters per second. */ speed: number; cheer: boolean; sad: boolean; /** Ready to stop the ball. */ guard: number; now: number; dt: number }
+type Pose = Record<Bone, [x: number, y: number, z: number]> & { rise: number };
+const empty = (): Pose => ({ ...Object.fromEntries(BONES.map(([b]) => [b, [0, 0, 0]])), rise: 0 }) as unknown as Pose;
+
+export function footballer(shirt: number, skin: number, keeper: boolean, seed: number) {
+  const g = new THREE.Group();
+  const bones = BONES.map(([name, , x, y, z]) => { const b = new THREE.Bone(); b.name = name; b.position.set(x, y, z); return b; });
+  BONES.forEach(([, parent], i) => { if (parent >= 0) bones[parent]!.add(bones[i]!); });
+  const mesh = new THREE.SkinnedMesh(body(shirt, skin, keeper, [0x1a1310, 0x3b2314, 0x0f0f12, 0x6a4522][seed % 4]!), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }));
+  mesh.add(bones[0]!); mesh.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(bones));
+  mesh.castShadow = mesh.receiveShadow = true;
+  // The limbs leave the shape it had when it was made.
+  mesh.frustumCulled = false;
+  const shade = contact(1.5, 1.5, 0.5);
+  g.add(mesh, shade);
+  const by = Object.fromEntries(bones.map((b) => [b.name, b])) as Record<Bone, THREE.Bone>;
+  const now = empty();
+  let [stride, kick, lean, before, joy] = [seed, 1, 0, 0, 0];
+  return {
+    g,
+    kick() { kick = 0; },
+    move({ speed, cheer, sad, guard, now: t, dt }: Doing) {
+      const run = Math.min(1, speed / 7);
+      stride += speed * dt * 1.55 + dt * 0.4 * (1 - run);
+      kick = Math.min(1, kick + dt / 0.42);
+      lean += ((speed - before) * 0.05 - lean) * Math.min(1, dt * 7);
+      before += (speed - before) * Math.min(1, dt * 9);
+      joy += ((cheer ? 1 : 0) - joy) * Math.min(1, dt * 8);
+      const p = empty();
+      // Running: each leg pushes back straight, folds, and comes forward. A negative turn goes to the front.
+      for (const [s, thigh, shin, foot, arm, fore] of [[0, 'thighL', 'shinL', 'footL', 'armR', 'foreR'], [Math.PI, 'thighR', 'shinR', 'footR', 'armL', 'foreL']] as const) {
+        const a = stride + s;
+        p[thigh][0] = (-Math.sin(a) * 0.82 - 0.24) * run; p[shin][0] = (0.32 + Math.max(0, Math.cos(a + 0.35)) * 1.5) * run + 0.06; p[foot][0] = (0.25 - Math.cos(a) * 0.28) * run;
+        p[arm][0] = -Math.sin(a) * 0.95 * run + Math.sin(t / 900 + s + seed) * 0.04; p[fore][0] = -1.45 * run - 0.18;
+      }
+      p.armL[2] = -0.13 - 0.05 * run; p.armR[2] = 0.13 + 0.05 * run;
+      p.chest[1] = Math.sin(stride) * 0.2 * run; p.hips[1] = -Math.sin(stride) * 0.11 * run; p.hips[0] = 0.13 * run + lean; p.chest[0] = 0.06 * run + Math.sin(t / 750 + seed) * 0.018; p.head[0] = -0.12 * run; p.head[1] = -p.chest[1] * 0.8;
+      p.rise = Math.abs(Math.cos(stride)) * 0.075 * run - 0.02 * run;
+      if (guard > 0) { // Knees bent, arms open.
+        for (const side of ['L', 'R'] as const) { const s = side === 'L' ? -1 : 1; p[`thigh${side}`][0] -= 0.5 * guard; p[`shin${side}`][0] += 0.85 * guard; p[`foot${side}`][0] -= 0.35 * guard; p[`thigh${side}`][2] = s * 0.2 * guard; p[`arm${side}`][2] = s * (0.13 + 0.75 * guard); p[`arm${side}`][0] -= 0.45 * guard; p[`fore${side}`][0] -= 0.5 * guard; }
+        p.hips[0] += 0.22 * guard; p.rise -= 0.1 * guard;
+      }
+      if (kick < 1) { // The leg goes back and then through the ball, over what the body was doing.
+        const over = Math.sin(Math.PI * Math.min(1, kick * 1.02)) ** 0.5;
+        const swing = kick < 0.22 ? (kick / 0.22) * 0.9 : 0.9 - THREE.MathUtils.smoothstep(kick, 0.22, 0.55) * 2.2;
+        p.thighR[0] = THREE.MathUtils.lerp(p.thighR[0], swing, over); p.shinR[0] = THREE.MathUtils.lerp(p.shinR[0], kick < 0.3 ? 1.35 : 0.12, over); p.footR[0] = 0.4 * over;
+        p.armL[0] = THREE.MathUtils.lerp(p.armL[0], -swing * 0.9, over); p.armL[2] -= 0.55 * over; p.armR[2] += 0.45 * over; p.chest[1] = -swing * 0.35 * over; p.chest[0] -= 0.12 * over;
+      }
+      if (joy > 0.02) {
+        const hop = Math.abs(Math.sin(t / 165));
+        for (const side of ['L', 'R'] as const) { const s = side === 'L' ? -1 : 1; p[`arm${side}`][0] = THREE.MathUtils.lerp(p[`arm${side}`][0], -2.75 + Math.sin(t / 90 + s) * 0.18, joy); p[`arm${side}`][2] = THREE.MathUtils.lerp(p[`arm${side}`][2], -s * 0.28, joy); p[`fore${side}`][0] = THREE.MathUtils.lerp(p[`fore${side}`][0], -0.25, joy); p[`shin${side}`][0] += hop * 0.7 * joy; p[`thigh${side}`][0] -= hop * 0.35 * joy; }
+        p.rise += hop * 0.6 * joy; p.head[0] = -0.3 * joy;
+      }
+      if (sad) { p.head[0] += 0.5; p.chest[0] += 0.18; p.armL[0] = p.armR[0] = -0.1; }
+      // Every change of pose passes through the ones in between.
+      const k = Math.min(1, dt * (kick < 1 ? 34 : 17));
+      for (const [name] of BONES) { const [n, want] = [now[name], p[name]]; for (const i of [0, 1, 2] as const) n[i] += (want[i] - n[i]) * k; by[name].rotation.set(...n); }
+      now.rise += (p.rise - now.rise) * k;
+      by.hips.position.y = 1.06 + now.rise;
+    },
+  };
+}
+export type Footballer = ReturnType<typeof footballer>;

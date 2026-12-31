@@ -5,7 +5,7 @@ import { READY, type Surface } from './gfx/bake.ts';
 import type { Rgb } from './gfx/atmosphere.ts';
 import { drift } from './gfx/particles.ts';
 import type { Volume } from './gfx/post.ts';
-import { at, dye, join, plantMaterial, stone, tube, type Ring } from './gfx/shapes.ts';
+import { at, dye, join, picture, plain, plantMaterial, stone, tube, type Ring } from './gfx/shapes.ts';
 import type { Setting, Stage } from './scene.ts';
 
 /** Banks of mist, sand or snow that drift beside the road. `low` is how high they reach. */
@@ -34,10 +34,10 @@ export const LOOKS: Record<string, Look> = {
   },
   // A cold morning.
   nieve: {
-    weather: { height: 15, turn: 38, haze: 1.1, power: 0.21, clouds: 0.46, fog: 0.0026, thin: 0.012, ground: 0xc4d2e2 },
+    weather: { height: 15, turn: 38, haze: 0.55, power: 0.21, clouds: 0.46, fog: 0.0026, thin: 0.012, ground: 0xc4d2e2 },
     grade: { exposure: 1.25, saturation: 1.12, contrast: 1.03, dark: [0.92, 0.99, 1.1], light: [1.03, 1, 0.97], bloom: 0.09, glow: 2.4, rays: 0.5, heat: 0 },
     ambient: 1.45, mist: { code: bank([0.85, 0.92, 1], 0.022, 7, 'vec3(.1, 0., .05)'), far: 160 },
-    ground: 'snow', tint: [1, 1, 1], second: 'snow', secondTint: [0.86, 0.92, 1], rock: [0.62, 0.66, 0.74], steep: 0.83, dust: '#eef5ff', road: [0.95, 1.02, 1.12],
+    ground: 'snow', tint: [1, 1, 1], second: 'snow', secondTint: [0.86, 0.92, 1], rock: [0.42, 0.5, 0.64], steep: 0.83, dust: '#eef5ff', road: [0.95, 1.02, 1.12],
   },
 };
 export const settingOf = (id: string): Setting => { const l = LOOKS[id]!; return { weather: l.weather, grade: l.grade, ambient: l.ambient, volume: () => l.mist, near: 0.4, far: 1400 }; };
@@ -303,7 +303,7 @@ function palm(near: boolean): THREE.BufferGeometry {
 function pine(near: boolean): THREE.BufferGeometry {
   const parts = [dye(tube([{ at: [0, -0.3, 0], r: 0.36 }, { at: [0, 2, 0], r: 0.24 }, { at: [0, 8, 0], r: 0.05 }], near ? 7 : 4), '#4c3524')];
   const layers = near ? 8 : 4;
-  const needle = mixed('#14372c', '#2f6146');
+  const needle = mixed('#14402c', '#357a4e');
   const snow = new THREE.Color('#eef4fb');
   for (let l = 0; l < layers; l++) {
     const t = l / layers;
@@ -315,7 +315,7 @@ function pine(near: boolean): THREE.BufferGeometry {
     for (let i = 0; i < points; i++) p.push(0, y + tall, 0, ...rim((i + 1) % points), ...rim(i), ...rim(i), ...rim((i + 1) % points), 0, y + 0.1, 0);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals();
-    parts.push(dye(g, (x, h, z) => { const k = Math.hypot(x, z) / r; return h > y + 0.11 || k > 0.7 ? needle(0.25 + k * 0.5).clone().lerp(snow, h > y + 0.11 ? 0.92 : k > 0.9 ? 0.75 : 0.1) : needle(0); }, (_, h) => (h / 8) ** 2 * 0.22));
+    parts.push(dye(g, (x, h, z) => { const k = Math.hypot(x, z) / r; return h > y + 0.11 || k > 0.7 ? needle(0.25 + k * 0.5).clone().lerp(snow, h > y + 0.11 ? 0.5 + 0.4 * Math.sin(x * 5 + z * 7 + l) : k > 0.9 ? 0.6 : 0) : needle(0); }, (_, h) => (h / 8) ** 2 * 0.22));
   }
   return join(parts);
 }
@@ -422,7 +422,7 @@ function gantry(track: Track): THREE.Group {
   const { half } = track;
   const start = new THREE.Group();
   start.position.set(track.x[0]!, 0, track.z[0]!); start.rotation.y = track.a[0]!;
-  const flag = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, 3), new THREE.MeshStandardMaterial({ roughness: 0.7, map: texture(256, 48, (c) => { for (let x = 0; x < 16; x++) for (let y = 0; y < 3; y++) { c.fillStyle = (x + y) % 2 ? '#16181b' : '#e9e9e4'; c.fillRect(x * 16, y * 16, 16, 16); } }) }));
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, 3), picture(texture(256, 48, (c) => { for (let x = 0; x < 16; x++) for (let y = 0; y < 3; y++) { c.fillStyle = (x + y) % 2 ? '#16181b' : '#e9e9e4'; c.fillRect(x * 16, y * 16, 16, 16); } }), 0.7, 0));
   flag.rotation.x = -Math.PI / 2; flag.position.y = 0.015; flag.receiveShadow = true;
   const pieces: THREE.BufferGeometry[] = [];
   const reach = half + SHOULDER + 1.3;
@@ -433,11 +433,11 @@ function gantry(track: Track): THREE.Group {
     for (let i = 0; i < 9; i++) for (const z of [-0.35, 0.35]) pieces.push(dye(at(new THREE.CylinderGeometry(0.04, 0.04, 1.05, 6), s * reach, 0.95 + i * 0.75, z, 0, 0, i % 2 ? 0.76 : -0.76), '#9aa1aa'));
   }
   pieces.push(box(reach * 2 + 1, 1.9, 0.5, 0, 7.6, 0, '#0b5c39'), box(reach * 2 + 1.2, 0.14, 0.7, 0, 8.6, 0, '#e9ecef'), box(reach * 2 + 1.2, 0.14, 0.7, 0, 6.6, 0, '#e9ecef'));
-  const frame = new THREE.Mesh(join(pieces), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.35 }));
+  const frame = new THREE.Mesh(join(pieces), plain(0.4, 0.35));
   frame.castShadow = true;
   const name = texture(1024, 80, (c) => { c.fillStyle = '#0d7347'; c.fillRect(0, 0, 1024, 80); c.fillStyle = '#fff'; c.font = '800 66px "Avenir Next", "Segoe UI", sans-serif'; c.textAlign = 'center'; c.fillText('kartGMO', 512, 63); for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) { if ((i + j) % 2) continue; c.fillRect(i * 20, j * 20, 20, 20); c.fillRect(904 + i * 20, j * 20, 20, 20); } });
   start.add(flag, frame);
-  for (const s of [-1, 1]) { const sign = new THREE.Mesh(new THREE.PlaneGeometry(reach * 2, 1.6), new THREE.MeshStandardMaterial({ map: name, roughness: 0.5, emissive: 0xffffff, emissiveMap: name, emissiveIntensity: 0.35 })); sign.position.set(0, 7.6, s * 0.26); sign.rotation.y = s > 0 ? 0 : Math.PI; start.add(sign); }
+  for (const s of [-1, 1]) { const sign = new THREE.Mesh(new THREE.PlaneGeometry(reach * 2, 1.6), picture(name, 0.5, 0.35)); sign.position.set(0, 7.6, s * 0.26); sign.rotation.y = s > 0 ? 0 : Math.PI; start.add(sign); }
   return start;
 }
 /** Boards with arrows outside the tight turns, so that the road can be read from afar. */
@@ -448,7 +448,7 @@ function arrows(track: Track): THREE.Object3D[] {
   const map = texture(128, 128, (c) => { c.fillStyle = '#e8b71a'; c.fillRect(0, 0, 128, 128); c.fillStyle = '#17191c'; c.beginPath(); for (const [x, y] of [[30, 16], [66, 16], [104, 64], [66, 112], [30, 112], [68, 64]]) c.lineTo(x!, y!); c.fill(); });
   return ([1, -1] as const).map((s) => {
     const some = list.filter((l) => l.s === s);
-    const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1.7, 1.7, 0.12), new THREE.MeshStandardMaterial({ map, roughness: 0.45, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.12 }), some.length);
+    const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1.7, 1.7, 0.12), picture(map, 0.45, 0.12), some.length);
     some.forEach(({ i }, k) => {
       // The angle grows to the left, so the outside of that turn is the right.
       const p = spot(track, i, s * (track.half + SHOULDER + 1.1));
@@ -486,7 +486,7 @@ export function world(stage: Stage, track: Track): THREE.Group {
   if (id === 'costa') g.add(sea(stage, land));
 
   // Buildings first: the plants leave them room.
-  const solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide });
+  const solid = plain(0.82);
   const light = shining(4);
   const taken: { x: number; z: number; r: number }[] = [];
   for (const { solid: model, lights, count, from, seed } of BUILDINGS[id]!()) {
@@ -505,20 +505,19 @@ export function world(stage: Stage, track: Track): THREE.Group {
   const free = (_: number, x: number, z: number) => taken.every((t) => Math.hypot(t.x - x, t.z - z) > t.r + 1);
   const many = (n: number) => Math.round(n * quality.detail);
   const leaf = plantMaterial(time);
-  const still = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: quality.tier === 'low' });
   if (id === 'costa') {
     g.add(...plant(stage, scatter(track, land, 230, 3, 3.5, 62, free), palm(true), palm(false), leaf, [0.75, 1.3], { swap: 55 }),
       ...plant(stage, scatter(track, land, many(2600), 5, 0.9, 26, (y, x, z) => free(y, x, z) && x > -17), leaves(9, 0.75, 0.05, 0.4, '#24501a', '#93b43e', 0.22), null, leaf, [0.7, 1.5], { gone: 85, shadows: false }),
       ...plant(stage, scatter(track, land, many(260), 6, 1.8, 45, free), leaves(26, 1.25, 0.15, 1.1, '#1f4a1c', '#5f9a35', 0.12), leaves(12, 1.25, 0.2, 1.1, '#1f4a1c', '#5f9a35', 0.12), leaf, [0.6, 1.4]),
-      ...plant(stage, scatter(track, land, 90, 7, 1.5, 40, free), rocks('#5a554d', '#a39c8e', 3), rocks('#5a554d', '#a39c8e', 1), still, [0.35, 1.7], { sink: 0.3 }));
+      ...plant(stage, scatter(track, land, 90, 7, 1.5, 40, free), rocks('#5a554d', '#a39c8e', 3), rocks('#5a554d', '#a39c8e', 1), leaf, [0.35, 1.7], { sink: 0.3 }));
   } else if (id === 'desierto') {
-    g.add(...plant(stage, scatter(track, land, 130, 3, 3, 65, free), cactus(true), cactus(false), still, [0.65, 1.45], { swap: 60 }),
+    g.add(...plant(stage, scatter(track, land, 130, 3, 3, 65, free), cactus(true), cactus(false), leaf, [0.65, 1.45], { swap: 60 }),
       ...plant(stage, scatter(track, land, many(170), 5, 1.4, 50, free), leaves(22, 1, 0.1, 0.95, '#4d6b4a', '#a9b97a', 0.02), leaves(9, 1, 0.16, 0.95, '#4d6b4a', '#a9b97a', 0.02), leaf, [0.6, 1.3]),
       ...plant(stage, scatter(track, land, many(1100), 6, 0.8, 28, free), leaves(8, 0.6, 0.025, 0.4, '#94773a', '#dcc27c', 0.18), null, leaf, [0.6, 1.3], { gone: 75, shadows: false }),
-      ...plant(stage, scatter(track, land, 160, 7, 1.5, 60, free), rocks('#8a4a2a', '#d08a55', 3), rocks('#8a4a2a', '#d08a55', 1), still, [0.35, 2.4], { sink: 0.3 }));
+      ...plant(stage, scatter(track, land, 160, 7, 1.5, 60, free), rocks('#8a4a2a', '#d08a55', 3), rocks('#8a4a2a', '#d08a55', 1), leaf, [0.35, 2.4], { sink: 0.3 }));
   } else {
     g.add(...plant(stage, scatter(track, land, 330, 3, 3.5, 75, free), pine(true), pine(false), leaf, [0.7, 1.6], { swap: 55 }),
-      ...plant(stage, scatter(track, land, 130, 7, 1.5, 50, free), rocks('#474c55', '#8d949e', 3, true), rocks('#474c55', '#8d949e', 1, true), still, [0.4, 2], { sink: 0.3 }));
+      ...plant(stage, scatter(track, land, 130, 7, 1.5, 50, free), rocks('#474c55', '#8d949e', 3, true), rocks('#474c55', '#8d949e', 1, true), leaf, [0.4, 2], { sink: 0.3 }));
   }
   // What the air carries.
   const day = sky.light.clone().multiplyScalar(0.8);

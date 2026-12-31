@@ -95,6 +95,7 @@ export function fill(renderer: THREE.WebGLRenderer, material: THREE.ShaderMateri
   renderer.setRenderTarget(before);
 }
 
+const flat = (uniforms: Record<string, THREE.IUniform>, code: string) => new THREE.ShaderMaterial({ vertexShader: SCREEN_VERTEX, depthTest: false, depthWrite: false, uniforms, fragmentShader: `precision highp int; varying vec2 vUv; ${code}` });
 export function baker(renderer: THREE.WebGLRenderer, size: number) {
   const done = new Map<Surface, Maps>();
   const targets: THREE.WebGLRenderTarget[] = [];
@@ -103,6 +104,11 @@ export function baker(renderer: THREE.WebGLRenderer, size: number) {
   fill(renderer, lumps, cloudy);
   lumps.dispose();
   targets.push(cloudy);
+  // The same two for every surface, so they are compiled once.
+  const facing = flat({ uRaw: { value: null }, uBump: { value: 1 } }, `uniform sampler2D uRaw; uniform float uBump; float at(float x, float y) { return texture2D(uRaw, vUv + vec2(x, y) / 512.).r; }
+    void main() { gl_FragColor = vec4(normalize(vec3(vec2(at(-1., 0.) - at(1., 0.), at(0., -1.) - at(0., 1.)) * uBump, 1.)) * .5 + .5, clamp(at(0., 0.), 0., 1.)); }`);
+  const shaded = flat({ uRaw: { value: null } }, `uniform sampler2D uRaw; void main() { vec2 c = texture2D(uRaw, vUv).rg; float a = 0.; for (int i = 0; i < 8; i++) { float t = float(i) * .7854; a += texture2D(uRaw, vUv + vec2(cos(t), sin(t)) * .008).r; }
+    gl_FragColor = vec4(clamp(1. - (a / 8. - c.r) * 1.4, .35, 1.), clamp(c.g, 0., 1.), 0., 1.); }`);
   const rand = randomOf(9);
   const cube = new THREE.Data3DTexture(Uint8Array.from({ length: 32 ** 3 }, () => rand() * 256), 32, 32, 32);
   cube.format = THREE.RedFormat; cube.minFilter = cube.magFilter = THREE.LinearFilter; cube.wrapS = cube.wrapT = cube.wrapR = THREE.RepeatWrapping; cube.unpackAlignment = 1; cube.needsUpdate = true;
@@ -112,33 +118,30 @@ export function baker(renderer: THREE.WebGLRenderer, size: number) {
       const old = done.get(name);
       if (old) return old;
       const { bump, code } = SURFACES[name];
-      const pass = (body: string, options: THREE.RenderTargetOptions, uniforms: Record<string, THREE.IUniform> = {}) => {
+      const pass = (material: THREE.ShaderMaterial, options: THREE.RenderTargetOptions) => {
         const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, ...options });
-        const material = new THREE.ShaderMaterial({ vertexShader: SCREEN_VERTEX, depthTest: false, depthWrite: false, uniforms, fragmentShader: `precision highp int; varying vec2 vUv; ${body}` });
         fill(renderer, material, target);
-        material.dispose();
         return target;
       };
-      const made = `${NOISE} void surface(vec2 uv, out float h, out vec3 color, out float rough) { ${code} }`;
       const fine: THREE.RenderTargetOptions = { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) };
+      const uColor = { value: 0 };
+      const made = flat({ uColor }, `${NOISE} uniform float uColor; void surface(vec2 uv, out float h, out vec3 color, out float rough) { ${code} }
+        void main() { float h, r; vec3 c; surface(vUv, h, c, r); gl_FragColor = uColor > .5 ? vec4(c, 1.) : vec4(h, r, 0., 1.); }`);
       // First its height and roughness; from those come the light it lets in and the way each point faces.
-      const raw = pass(`${made} void main() { float h, r; vec3 c; surface(vUv, h, c, r); gl_FragColor = vec4(h, r, 0., 1.); }`, { type: THREE.HalfFloatType });
-      const uRaw = { uRaw: { value: raw.texture } };
+      const raw = pass(made, { type: THREE.HalfFloatType });
+      uColor.value = 1;
       // Colors are written in linear light: the card turns them to sRGB, and back when they are read.
-      const [map, normal, orm] = [
-        pass(`${made} void main() { float h, r; vec3 c; surface(vUv, h, c, r); gl_FragColor = vec4(c, 1.); }`, { ...fine, colorSpace: THREE.SRGBColorSpace }),
-        pass(`uniform sampler2D uRaw; float at(float x, float y) { return texture2D(uRaw, vUv + vec2(x, y) / 512.).r; }
-          void main() { gl_FragColor = vec4(normalize(vec3(vec2(at(-1., 0.) - at(1., 0.), at(0., -1.) - at(0., 1.)) * ${bump.toFixed(2)}, 1.)) * .5 + .5, clamp(at(0., 0.), 0., 1.)); }`, fine, uRaw),
-        pass(`uniform sampler2D uRaw; void main() { vec2 c = texture2D(uRaw, vUv).rg; float a = 0.; for (int i = 0; i < 8; i++) { float t = float(i) * .7854; a += texture2D(uRaw, vUv + vec2(cos(t), sin(t)) * .008).r; }
-          gl_FragColor = vec4(clamp(1. - (a / 8. - c.r) * 1.4, .35, 1.), clamp(c.g, 0., 1.), 0., 1.); }`, fine, uRaw),
-      ];
+      const map = pass(made, { ...fine, colorSpace: THREE.SRGBColorSpace });
+      made.dispose();
+      facing.uniforms.uRaw!.value = shaded.uniforms.uRaw!.value = raw.texture; facing.uniforms.uBump!.value = bump;
+      const [normal, orm] = [pass(facing, fine), pass(shaded, fine)];
       raw.dispose();
-      targets.push(map!, normal!, orm!);
-      const maps: Maps = { map: map!.texture, normal: normal!.texture, orm: orm!.texture };
+      targets.push(map, normal, orm);
+      const maps: Maps = { map: map.texture, normal: normal.texture, orm: orm.texture };
       done.set(name, maps);
       return maps;
     },
-    dispose() { for (const t of targets) t.dispose(); cube.dispose(); },
+    dispose() { for (const t of targets) t.dispose(); cube.dispose(); facing.dispose(); shaded.dispose(); },
   };
 }
 export type Baker = ReturnType<typeof baker>;

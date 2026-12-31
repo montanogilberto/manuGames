@@ -11,9 +11,9 @@ export interface Quality {
   texture: number; particles: number; /** Share of the plants and the crowd. */ detail: number; /** Squares on each side of the land. */ land: number;
 }
 const TIERS: Record<Tier, Quality> = {
-  low: { tier: 'low', ratio: 1, samples: 2, shadow: 0, reach: 0, ao: 0, rays: false, volume: 0, sky: 256, clouds: 18, texture: 256, particles: 500, detail: 0.35, land: 110 },
-  medium: { tier: 'medium', ratio: 1.25, samples: 4, shadow: 1024, reach: 90, ao: 6, rays: true, volume: 8, sky: 512, clouds: 28, texture: 512, particles: 1400, detail: 0.65, land: 160 },
-  high: { tier: 'high', ratio: 1.5, samples: 4, shadow: 2048, reach: 150, ao: 10, rays: true, volume: 14, sky: 768, clouds: 34, texture: 1024, particles: 3000, detail: 1, land: 220 },
+  low: { tier: 'low', ratio: 1, samples: 2, shadow: 0, reach: 0, ao: 0, rays: false, volume: 0, sky: 512, clouds: 40, texture: 256, particles: 500, detail: 0.35, land: 110 },
+  medium: { tier: 'medium', ratio: 1.25, samples: 4, shadow: 1024, reach: 90, ao: 6, rays: true, volume: 8, sky: 768, clouds: 52, texture: 512, particles: 1400, detail: 0.65, land: 160 },
+  high: { tier: 'high', ratio: 1.5, samples: 4, shadow: 2048, reach: 150, ao: 10, rays: true, volume: 14, sky: 1024, clouds: 64, texture: 1024, particles: 3000, detail: 1, land: 220 },
 };
 const ORDER: readonly Tier[] = ['low', 'medium', 'high'];
 
@@ -52,6 +52,10 @@ export class Governor {
   private bad = 0;
   private stuck = 0;
   private top = 1;
+  /** Seconds of the match not judged yet: at the start the browser is still sending everything to the graphics card. */
+  private start = 3;
+  /** Good seconds in a row before trying more again. It doubles with each failure, so that it does not go up and down all the time. */
+  private patience = 10;
   constructor(tier: Tier) { this.tier = tier; }
   /** true = something changed. */
   frame(ms: number): boolean {
@@ -69,7 +73,9 @@ export class Governor {
     if (this.spent < 1000) return false;
     const mean = this.spent / this.frames;
     this.frames = this.spent = 0;
+    if (this.start > 0) { this.start--; return false; }
     if (mean > 19.5) {
+      if (this.good) this.patience = Math.min(160, this.patience * 2);
       this.good = 0;
       if (this.scale > 0.62) { this.top = Math.max(0.6, this.scale - 0.02); this.scale = Math.max(0.6, this.scale * (mean > 28 ? 0.72 : 0.86)); return true; }
       if (this.shed < 2) { this.shed++; return true; }
@@ -78,8 +84,11 @@ export class Governor {
       return false;
     }
     this.bad = 0;
-    // It goes back up slowly, and not to where it already failed.
-    if (mean < 17.4 && ++this.good >= 8 && this.scale < this.top - 0.05) { this.good = 0; this.scale = Math.min(this.top, this.scale + 0.08); return true; }
-    return false;
+    // It goes back up slowly: first the resolution, then the effects.
+    if (mean >= 17.4 || ++this.good % this.patience || (this.scale === 1 && !this.shed)) return false;
+    if (this.scale < this.top) this.scale = Math.min(this.top, this.scale + 0.12);
+    else if (this.shed) this.shed--;
+    else { this.top = 1; this.scale = Math.min(1, this.scale + 0.12); }
+    return true;
   }
 }

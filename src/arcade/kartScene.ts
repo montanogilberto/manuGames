@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { at, dye, join, tube } from './gfx/shapes.ts';
+import { at, dye, join, picture, plain, tube, varnished } from './gfx/shapes.ts';
 import { contact } from './scene.ts';
 
 export const COLORS = [0xe63b32, 0x2f7de1, 0xf2b81f, 0x20b26b, 0x9a4fd6, 0xff7f2a];
@@ -11,9 +11,9 @@ const lathe = (points: [number, number][], sides = 24) => new THREE.LatheGeometr
 
 /** Shared by all karts, so they are made once per match. */
 export function kartParts() {
-  const dark = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
-  const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 1 });
-  const visor = new THREE.MeshPhysicalMaterial({ color: 0x0b1016, roughness: 0.06, metalness: 0.4, clearcoat: 1 });
+  const dark = plain(0.78);
+  const metal = plain(0.24, 1);
+  const visor = varnished(0.06, 1, 0.4);
   const rubber = '#141619';
   const wheel = (wide: number) => {
     const w = wide / 2;
@@ -35,8 +35,8 @@ export function kartParts() {
     ...[-0.32, 0.32].map((x) => dye(tube([{ at: [x * 0.6, 0.72, -1.1], r: 0.06 }, { at: [x, 0.66, -1.35], r: 0.075 }, { at: [x, 0.68, -1.62], r: 0.09 }, { at: [x, 0.69, -1.8], r: 0.105 }, { at: [x, 0.69, -1.78], r: 0.08 }], 12), '#c9ced6')),
     ...[0, 1, 2, 3].map((i) => dye(at(soft(0.46, 0.035, 0.46, 0.015), 0.02, 0.9 + i * 0.055, -1.12), '#7f8790')), ...[-0.5, 0.5].map((x) => dye(bar(0.03, [x, 0.6, -1.25], [x, 1.42, -1.42]), '#9aa1aa')),
   ]);
-  const face = new THREE.SphereGeometry(0.352, 24, 10, Math.PI * 0.16, Math.PI * 0.68, 1.12, 0.62);
-  const limb = new THREE.CapsuleGeometry(0.085, 1, 4, 10).translate(0, 0, 0);
+  const face = dye(new THREE.SphereGeometry(0.352, 24, 10, Math.PI * 0.16, Math.PI * 0.68, 1.12, 0.62), '#0b1016');
+  const limb = dye(new THREE.CapsuleGeometry(0.085, 1, 4, 10), '#ffffff');
   const flame = new THREE.ConeGeometry(0.17, 1, 14, 6, true).rotateX(-Math.PI / 2).translate(0, 0, -0.5);
   const fire = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uTime: { value: 0 } },
@@ -66,8 +66,9 @@ export function kartModel(color: number, parts: KartParts) {
   const main = new THREE.Color(color);
   const deep = main.clone().multiplyScalar(0.45);
   // Car paint: color, and a coat of varnish over it.
-  const paint = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05 });
-  const suit = new THREE.MeshStandardMaterial({ color: main.clone().lerp(new THREE.Color(0x20242b), 0.55), roughness: 0.88 });
+  const paint = varnished(0.38, 1, 0.25);
+  const suit = plain(0.88);
+  suit.color.copy(main).lerp(new THREE.Color(0x20242b), 0.55);
   const stripe = (x: number) => (Math.abs(x) < 0.1 ? '#f4f4f0' : main);
   const shell = join([
     // The nose, low in front.
@@ -79,7 +80,7 @@ export function kartModel(color: number, parts: KartParts) {
   ]);
   const add = (geometry: THREE.BufferGeometry, material: THREE.Material, cast = true) => { const m = new THREE.Mesh(geometry, material); m.castShadow = cast; body.add(m); return m; };
   add(shell, paint); add(parts.body, parts.dark); add(parts.chrome, parts.metal, false);
-  const chest = add(tube([{ at: [0, 0.55, -0.42], r: 0.05 }, { at: [0, 0.6, -0.42], r: 0.24, f: 0.18 }, { at: [0, 0.95, -0.4], r: 0.27, f: 0.18 }, { at: [0, 1.24, -0.36], r: 0.32, f: 0.17 }, { at: [0, 1.38, -0.32], r: 0.15, f: 0.13 }, { at: [0, 1.5, -0.28], r: 0.1 }], 14), suit);
+  const chest = add(dye(tube([{ at: [0, 0.55, -0.42], r: 0.05 }, { at: [0, 0.6, -0.42], r: 0.24, f: 0.18 }, { at: [0, 0.95, -0.4], r: 0.27, f: 0.18 }, { at: [0, 1.24, -0.36], r: 0.32, f: 0.17 }, { at: [0, 1.38, -0.32], r: 0.15, f: 0.13 }, { at: [0, 1.5, -0.28], r: 0.1 }], 14), '#ffffff'), suit);
   const face = add(parts.face, parts.visor, false);
   face.position.set(0, 1.72, -0.24);
   const arms = [-1, 1].map((s) => [0, 1].map((i) => { const m = add(parts.limb, i ? parts.dark : suit, false); m.scale.set(1 - i * 0.2, 0.3, 1 - i * 0.2); return { m, s }; }));
@@ -159,7 +160,7 @@ export function boxModel(): THREE.Group {
   c.fillStyle = shade; c.fillRect(0, 0, 256, 256); c.strokeStyle = '#fff6d8'; c.lineWidth = 16; c.strokeRect(22, 22, 212, 212);
   c.fillStyle = '#fffdf2'; c.font = '900 180px "Avenir Next", "Segoe UI", sans-serif'; c.textAlign = 'center'; c.fillText('?', 128, 192);
   const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new RoundedBoxGeometry(1.45, 1.45, 1.45, 4, 0.2), new THREE.MeshPhysicalMaterial({ map, roughness: 0.25, clearcoat: 1, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.55 }));
+  const m = new THREE.Mesh(new RoundedBoxGeometry(1.45, 1.45, 1.45, 4, 0.2), picture(map, 0.22, 0.55));
   m.position.y = 1.3; m.castShadow = true;
   g.add(m, contact(2.2, 2.2, 0.4));
   return g;
@@ -168,10 +169,10 @@ export function trapModel(): THREE.Group {
   const g = new THREE.Group();
   // Half an avocado, face up, with its stone.
   const pear = (k: number, y: number): [number, number][] => [[0, y], [0.42 * k, y + 0.06], [0.7 * k, y + 0.3], [0.72 * k, y + 0.42]];
-  const skin = new THREE.Mesh(lathe(pear(1, 0), 28).scale(1, 1, 1.35), new THREE.MeshStandardMaterial({ color: 0x23391a, roughness: 0.55, side: THREE.DoubleSide }));
-  const flesh = new THREE.Mesh(dye(new THREE.CircleGeometry(0.72, 32, 0, 7).rotateX(-Math.PI / 2).scale(1, 1, 1.35), (x, _, z) => new THREE.Color('#e9e08c').lerp(new THREE.Color('#9cc04a'), Math.hypot(x, z / 1.35) / 0.72)), new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.35, clearcoat: 0.6 }));
+  const skin = new THREE.Mesh(dye(lathe(pear(1, 0), 28).scale(1, 1, 1.35), '#23391a'), varnished(0.55, 0.3));
+  const flesh = new THREE.Mesh(dye(new THREE.CircleGeometry(0.72, 32, 0, 7).rotateX(-Math.PI / 2).scale(1, 1, 1.35), (x, _, z) => new THREE.Color('#e9e08c').lerp(new THREE.Color('#9cc04a'), Math.hypot(x, z / 1.35) / 0.72)), varnished(0.35, 0.6));
   flesh.position.y = 0.42;
-  const seed = new THREE.Mesh(new THREE.SphereGeometry(0.31, 20, 16), new THREE.MeshPhysicalMaterial({ color: 0x6b3a1a, roughness: 0.3, clearcoat: 1 }));
+  const seed = new THREE.Mesh(dye(new THREE.SphereGeometry(0.31, 20, 16), '#6b3a1a'), varnished(0.3));
   seed.position.set(0, 0.45, 0.16);
   for (const m of [skin, flesh, seed]) m.castShadow = true;
   g.add(skin, flesh, seed, contact(2, 2.4, 0.5));
@@ -179,7 +180,7 @@ export function trapModel(): THREE.Group {
 }
 export function topModel(): THREE.Group {
   const g = new THREE.Group();
-  const wood = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, clearcoat: 1 });
+  const wood = varnished(0.3);
   const m = new THREE.Mesh(join([dye(lathe([[0, 0.05], [0.07, 0.2], [0.3, 0.55], [0.66, 0.95], [0.78, 1.2], [0.7, 1.4], [0.35, 1.52], [0.1, 1.56], [0.09, 1.95], [0, 1.97]]), (x, y, z) => (y > 1.53 ? '#7a4d24' : y > 0.98 && y < 1.3 ? (Math.floor((Math.atan2(z, x) / Math.PI) * 4 + 8) % 2 ? '#f6c12d' : '#1c8f56') : '#d3342a'))]), wood);
   m.castShadow = true;
   g.add(m, contact(1.8, 1.8, 0.45));

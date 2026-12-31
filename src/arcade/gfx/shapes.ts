@@ -45,7 +45,7 @@ export function tube(rings: readonly Ring[], sides: number, wobble = 0): THREE.B
       const k = 1 + (wobble && s % 2 ? -wobble : wobble);
       const [u, v] = [Math.cos(t) * r * k, Math.sin(t) * f * k];
       p.push(c[0] + side.x * u + front.x * v, c[1] + side.y * u + front.y * v, c[2] + side.z * u + front.z * v);
-      if (i) { const [q, n] = [(i - 1) * sides, i * sides]; const s2 = (s + 1) % sides; index.push(q + s, q + s2, n + s, q + s2, n + s2, n + s); }
+      if (i) { const [q, n] = [(i - 1) * sides, i * sides]; const s2 = (s + 1) % sides; index.push(q + s, n + s, q + s2, q + s2, n + s, n + s2); }
     }
   });
   const g = new THREE.BufferGeometry();
@@ -66,6 +66,15 @@ export function stone(size: Vec, detail: number, seed: number, rough = 0.5): THR
   g.deleteAttribute('uv');
   return g;
 }
+
+/**
+ * Each different kind of material is a program that the graphics card has to compile, and the first time that takes about a second. So all the models
+ * use one of these three: matte or metal, varnished, and with a picture. What changes between them is only numbers.
+ */
+export const plain = (roughness: number, metalness = 0) => new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness, metalness });
+export const varnished = (roughness: number, clearcoat = 1, metalness = 0) => new THREE.MeshPhysicalMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness, metalness, clearcoat, clearcoatRoughness: 0.06 });
+/** `shine` is how much light the picture gives. */
+export const picture = (map: THREE.Texture, roughness: number, shine: number) => new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: shine, roughness });
 
 const wind = { value: 0 };
 /** For the plants: everything in one draw, and the wind is worked out by the graphics card. */
