@@ -1,0 +1,32 @@
+/* The 3D table of mesaGMO goes under the page. The board is the same HTML, made transparent and placed over what is drawn (see mesaScene.ts). */
+.mesa3d { position: relative; flex: 1 0 auto; display: flex; flex-direction: column; }
+.mesa3d > main { position: relative; }
+.under { position: absolute; inset: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+.under canvas { position: absolute; inset: 0; display: block; }
+.under > .fps { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); padding: 2px 10px; border-radius: 8px; background: #000b; color: #b9f6ca; font: 12px/1.5 ui-monospace, monospace; }
+/* In the top bar, the choice of graphics goes before the sound. */
+.bar:has(> .graphics:last-child) > button:nth-last-child(2) { order: 1; margin-left: 0; }
+
+.mesa3d[data-solid] { background: #3a2718; }
+.mesa3d[data-solid] > .under { opacity: 1; transition: opacity .35s; }
+.mesa3d[data-solid] :is(.tabla, .memo, .damas) { position: relative; display: block; margin: 0 auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; width: 100%; }
+.mesa3d[data-solid] :is(.tabla, .memo, .damas) > button { position: absolute; aspect-ratio: auto; padding: 0; border-radius: 8px; background: none; color: transparent; font-size: 0; animation: none; filter: none; box-shadow: none; }
+.mesa3d[data-solid] :is(.tabla, .memo, .damas) > button > * { opacity: 0; }
+.mesa3d[data-solid] .tabla > button::after { display: none; }
+.mesa3d[data-solid] :is(.tabla, .memo, .damas) > button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; box-shadow: 0 0 0 2px #000a; }
+.mesa3d[data-solid] .tabla { max-height: calc(100dvh - 200px); }
+.mesa3d[data-solid] .memo { max-height: calc(100dvh - 210px); }
+/* The card that was called is drawn on the table; here it only keeps its place and is read aloud. */
+.mesa3d[data-solid] .card.big { background: none; border-color: transparent; animation: none; color: transparent; }
+.mesa3d[data-solid] .card.big > span { opacity: 0; }
+.mesa3d[data-solid] .card.big > strong:only-child { padding: 8px 12px; border-radius: var(--r); background: #14171ce0; color: #fff; }
+.mesa3d[data-solid] .past li { box-shadow: 0 2px 6px #0007; }
+/* Text over wood needs its own background. */
+.mesa3d[data-solid] :is(.turn, .note.flat) { justify-self: start; margin: 0; padding: 5px 14px; border-radius: var(--r); background: #14171ce0; color: #fff; }
+.mesa3d[data-solid] .scores li { background: #14171ce0; }
+@media (max-width: 600px) {
+  /* Almost to the edges, so that each square is as large as in the flat board. */
+  .mesa3d[data-solid] :is(.tabla, .memo, .damas) { width: calc(100vw - 4px); max-width: none; margin-inline: calc(50% - 50vw + 2px); }
+  .mesa3d[data-solid] .caller .scores { padding: 4px 6px; border-radius: var(--r); background: #14171ce0; } .mesa3d[data-solid] .caller .scores li { background: none; }
+}
+@media (prefers-reduced-motion: reduce) { .mesa3d[data-solid] > .under { transition: none; } }

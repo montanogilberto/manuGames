@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CARDS, FACES, isKing, ownerOf, type DamasView, type LoteriaView, type MemoramaView, type MesaAct, type MesaView } from '../../shared/arcade/mesa.ts';
+import { MesaTable, solid } from './MesaTable.tsx';
 import { net, useNet } from './net.ts';
 import { sound } from './sound.ts';
 
@@ -48,7 +49,7 @@ function Memorama({ v }: { v: MemoramaView }) {
   const mine = v.turn === v.me && !v.over;
   const total = v.scores.reduce((a, b) => a + b, 0);
   const before = useRef(total);
-  useEffect(() => { if (v.up.length) sound.tone(420, 560, 0.08); }, [v.up.length]);
+  useEffect(() => { if (v.up.length && !solid.on) sound.tone(420, 560, 0.08); }, [v.up.length]);
   useEffect(() => { if (total > before.current) sound.good(); before.current = total; }, [total]);
   return (
     <main className="table one">
@@ -73,7 +74,7 @@ function Damas({ v }: { v: DamasView }) {
   const goals = v.moves.filter((m) => m.from === from).map((m) => m.to);
   const must = v.moves.some((m) => m.takes !== null);
   const last = v.last && `${v.last.from}-${v.last.to}`;
-  useEffect(() => { if (last) sound.tone(300, 200, 0.09, 'square', 0.07); }, [last]);
+  useEffect(() => { if (last && !solid.on) sound.tone(300, 200, 0.09, 'square', 0.07); }, [last]);
   const count = (who: number) => v.board.filter((p) => ownerOf(p) === who).length;
   // Everyone sees their own pieces near them.
   const cells = v.me === 1 ? range(64).reverse() : range(64);
@@ -104,5 +105,6 @@ function Damas({ v }: { v: DamasView }) {
 export default function Mesa() {
   const v = useNet((s) => s.view) as MesaView | null;
   if (!v) return null;
-  return v.play === 'loteria' ? <Loteria v={v} /> : v.play === 'memorama' ? <Memorama v={v} /> : <Damas v={v} />;
+  // Another scene for the background goes in `behind`: it is only there while there is no 3D table, because there can be one at a time.
+  return <MesaTable v={v} behind={null}>{v.play === 'loteria' ? <Loteria v={v} /> : v.play === 'memorama' ? <Memorama v={v} /> : <Damas v={v} />}</MesaTable>;
 }
