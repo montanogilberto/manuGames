@@ -114,7 +114,7 @@ export function lapped<T extends THREE.MeshStandardMaterial>(m: T, stage: Stage,
 /** A cut crystal that turns, and the light that it gathers on the ground under it. `high` is from the ground to its center. */
 export function crystal(stage: Stage, { size = 0.8, high = 1.6, color = 0x7fe3ff }: { size?: number; high?: number; color?: number } = {}): { g: THREE.Group; move(now: number): void } {
   const g = new THREE.Group();
-  const glass = new THREE.Mesh(new THREE.OctahedronGeometry(size, 1).scale(0.72, 1.25, 0.72).toNonIndexed(), new THREE.MeshPhysicalMaterial({ color, roughness: 0.04, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03, transparent: true, opacity: 0.72, emissive: color, emissiveIntensity: 0.22, flatShading: true }));
+  const glass = new THREE.Mesh(new THREE.OctahedronGeometry(size, 1).scale(0.72, 1.25, 0.72), new THREE.MeshPhysicalMaterial({ color, roughness: 0.04, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03, transparent: true, opacity: 0.72, emissive: color, emissiveIntensity: 0.22, flatShading: true }));
   glass.position.y = high; glass.castShadow = true;
   const tint = new THREE.Color(color);
   const pool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
