@@ -124,7 +124,7 @@ function MyRoom({ friends, last }: { friends: Friends; last: string | undefined 
     return (
       <div className="panel">
         <p><strong>Tu sala de {gameOf(me.room.game)?.name} está abierta</strong></p>
-        <p className="note flat">{{ private: 'Solo entra quien tú invites desde la Sala', group: 'Tu grupo puede unirse', public: 'Tu grupo y cualquiera en la Sala pueden unirse' }[friends.privacy]}.{me.room.code && ` Código: ${me.room.code}.`} Se quita de la lista en {Math.max(1, Math.ceil(me.room.closesInMs / 60_000))} min.</p>
+        <p className="note flat">{{ private: 'Solo entra quien tú invites desde la Comunidad', group: 'Tu grupo puede unirse', public: 'Tu grupo y cualquiera en la Comunidad pueden unirse' }[friends.privacy]}.{me.room.code && ` Código: ${me.room.code}.`} Se quita de la lista en {Math.max(1, Math.ceil(me.room.closesInMs / 60_000))} min.</p>
         {error && <p className="problem" role="alert">{error}</p>}
         <button className="plain" type="button" disabled={busy} aria-busy={doing === 'close'} onClick={friends.closeRoom}><Busy on={doing === 'close'} text="Cerrando…">Cerrar mi sala</Busy></button>
       </div>
@@ -149,7 +149,7 @@ function MyRoom({ friends, last }: { friends: Friends; last: string | undefined 
         <input className="code" value={text} disabled={busy} autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-invalid={problem !== '' || undefined} onChange={(e) => { setText(e.target.value); setBad(false); friends.clearError(); }} />
       </label>
       <label className="field"><span>Quién puede unirse</span>
-        <select value={who} disabled={busy} onChange={(e) => setWho(e.target.value as Privacy)}><option value="private">Solo a quien yo invite</option><option value="group">Mi grupo</option><option value="public">Cualquiera en la Sala</option></select>
+        <select value={who} disabled={busy} onChange={(e) => setWho(e.target.value as Privacy)}><option value="private">Solo a quien yo invite</option><option value="group">Mi grupo</option><option value="public">Cualquiera en la Comunidad</option></select>
       </label>
       {problem && <p className="problem" role="alert">{problem}</p>}
       <button className="play" type="submit" disabled={busy || !text.trim()} aria-busy={doing === 'open'}><Busy on={doing === 'open'} text="Abriendo…">Abrir mi partida</Busy></button>

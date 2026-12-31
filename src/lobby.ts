@@ -25,8 +25,8 @@ const WANTED = 'manugames.lobby';
 const MESSAGES: Record<LobbyError, string> = {
   BAD_REQUEST: 'No se pudo completar. Intenta otra vez.',
   GONE: 'Se perdió la conexión. Reconectando…',
-  LOBBY_FULL: 'La sala está llena. Intenta en unos minutos.',
-  NOT_INSIDE: 'Primero entra a la sala.',
+  LOBBY_FULL: 'La Comunidad está llena. Intenta en unos minutos.',
+  NOT_INSIDE: 'Primero entra a la Comunidad.',
   SLOW_DOWN: 'Espera un momento antes de repetirlo.',
   MATCH_FULL: 'Esa partida ya está llena.',
   MATCH_CLOSED: 'Esa partida ya no está abierta para ti.',
@@ -135,9 +135,9 @@ class LobbyLink {
   /** One question at a time. */
   private ask(message: ToServer, target = ''): boolean {
     if (this.state.doing) return false;
-    if (!this.send(message)) { this.notify({ kind: 'bad', text: 'No hay conexión con la sala. Intenta otra vez.' }); return false; }
+    if (!this.send(message)) { this.notify({ kind: 'bad', text: 'No hay conexión con la Comunidad. Intenta otra vez.' }); return false; }
     this.set({ doing: message.t, target });
-    this.limit = setTimeout(() => { this.done(null); this.notify({ kind: 'bad', text: 'La sala no respondió. Intenta otra vez.' }); }, PATIENCE);
+    this.limit = setTimeout(() => { this.done(null); this.notify({ kind: 'bad', text: 'La Comunidad no respondió. Intenta otra vez.' }); }, PATIENCE);
     return true;
   }
 

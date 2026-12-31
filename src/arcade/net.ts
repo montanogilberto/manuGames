@@ -149,6 +149,8 @@ class ArcadeLink {
   lobby(): void { this.ask({ t: 'lobby' }); }
   /** A move in the game. false = there is no connection. */
   act(a: unknown): boolean { return this.send({ t: 'do', a }); }
+  /** Leaves this room for a new one with the same settings. The server frees the seat here. */
+  renew(): void { if (this.state.room) this.ask({ t: 'create', game: this.game, nick: this.nick, ticket: this.ticket, options: this.state.room.options }); }
   /** A room of one's own, after losing the other. */
   again(): void { this.stopped = false; this.code = ''; this.seat = null; this.set({ lost: false, error: '', link: 'connecting' }); this.open(); }
   leave(): void { this.stopped = true; this.send({ t: 'leave' }); store.set(SEAT, '', tab); }

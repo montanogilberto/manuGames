@@ -105,8 +105,9 @@ export class Rooms {
   private create(wire: Wire, raw: Record<string, unknown>): void {
     const { game } = raw;
     if (!isArcade(game)) throw new No('BAD_REQUEST');
-    this.bye(wire, true);
+    // Checked first: whoever cannot get a new room keeps the one they had.
     if (this.rooms.size >= MAX_ROOMS) throw new No('SERVER_BUSY');
+    this.bye(wire, true);
     let code: string;
     // Without 0, O, 1, I or L, like the codes of groups.
     do code = Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[randomInt(31)]).join(''); while (this.rooms.has(code));
