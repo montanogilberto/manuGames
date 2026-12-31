@@ -189,7 +189,7 @@ function Results({ room }: { room: RoomView }) {
   const winners = room.results!.filter((r) => r.place === 1);
   const draw = winners.length > 1 && winners.length === room.results!.length;
   // Against the waves everyone wins or loses together, and all have the same place.
-  const together = room.game === 'robogmo' && room.options.mode === 'oleadas';
+  const together = room.game === 'robogmo' && (room.stage === null ? room.options : stageOf(room.game, room.stage).options).mode === 'oleadas';
   const title = room.passed ? '¡Etapa superada!' : together ? (mine ?? room.results![0]!).place === 1 ? '¡Arena defendida!' : 'Cayó la arena' : draw ? '¡Empate!' : mine?.place === 1 ? '¡Ganaste!' : room.results!.length === 1 ? '¡Buena partida!' : winners.length === 1 ? `Ganó ${winners[0]!.nick}` : 'Terminó la partida';
   useEffect(() => { if (mine?.place === 1) sound.win(); else sound.good(); }, [mine?.place]);
   return (
