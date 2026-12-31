@@ -1,0 +1,22 @@
+/* avionesGMO: what is drawn over the 3D. */
+.flight .gauge { display: grid; grid-template-columns: 62px 96px; align-items: center; gap: 8px; margin-top: 3px; font-size: 13px; }
+.flight .gauge i { display: block; height: 9px; border-radius: 5px; background: #fff3; overflow: hidden; }
+.flight .gauge i::before { content: ''; display: block; height: 100%; border-radius: 5px; background: var(--star); transform-origin: left; transform: scaleX(var(--k, 1)); }
+.flight .gauge.energy i::before { background: #3ddc84; } .flight .gauge.energy[data-low] i::before { background: #ff5d4d; }
+.goal { left: 0; top: 0; display: grid; justify-items: center; pointer-events: none; font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px #000c; will-change: transform; }
+.goal svg { width: 34px; height: 34px; margin: -17px; filter: drop-shadow(0 2px 3px #0009); }
+.goal b { margin-top: 20px; }
+.goal path { fill: #ffc93c; stroke: #14171c; stroke-width: 2; stroke-linejoin: round; } .goal[data-rival] path { fill: #ff7a5c; }
+.sight { left: 0; top: 0; width: 46px; height: 46px; margin: -23px; pointer-events: none; color: #fffc; will-change: transform; }
+.sight svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.5; filter: drop-shadow(0 1px 2px #000a); }
+.sight[data-hot] { color: #ff5d4d; } .sight[data-hot] svg { stroke-width: 4; }
+.map.sky { border-radius: 50%; overflow: hidden; border: 2px solid #14171cd0; height: auto; aspect-ratio: 1; }
+.map.sky canvas { width: 100%; height: 100%; opacity: .82; } .map.sky svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.map.sky polygon { stroke: #fffa; stroke-width: 7; } .map.sky .rings circle { fill: #ffe08a; stroke: none; } .map.sky .rings [data-next] { fill: #ff9d1f; stroke: #fff; stroke-width: 7; }
+.map.sky .crafts path { stroke: #fff; stroke-width: 7; stroke-linejoin: round; } .map.sky .crafts [data-me] { stroke: #14171c; stroke-width: 9; }
+.splat { width: min(46vmin, 380px); aspect-ratio: 1; margin: calc(min(46vmin, 380px) / -2); pointer-events: none; animation: splat 1.9s both; }
+.splat svg { width: 100%; height: 100%; }
+@keyframes splat { from { transform: scale(.3); opacity: .95; } 7% { transform: none; } 45% { opacity: .85; } to { transform: translateY(9%) scaleY(1.15); opacity: 0; } }
+@media (max-width: 480px) { .flight .gauge { grid-template-columns: 54px 72px; font-size: 12px; } .goal { font-size: 13px; } }
+@media (prefers-reduced-motion: reduce) { @keyframes splat { from { opacity: .7; } to { opacity: 0; } } }
+.goal[hidden], .sight[hidden] { display: none; }
