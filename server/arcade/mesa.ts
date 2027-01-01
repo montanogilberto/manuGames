@@ -1,3 +1,4 @@
+import type { EffectId } from '../../shared/arcade/effects.ts';
 import { CARDS, FACES, isKing, movesFor, ownerOf, play, startBoard, winning, type Board, type DamasView, type LoteriaView, type MemoramaView, type Move } from '../../shared/arcade/mesa.ts';
 import type { Kind, Match } from './rooms.ts';
 
@@ -31,6 +32,8 @@ export class Loteria implements Match {
   /** What the computer will do, and when. */
   private plans: { seat: number; at: number; cell: number | null }[] = [];
   private called = 0;
+  /** Whose cards are marked without touching them. */
+  private readonly helped = new Set<number>();
   private time = 0;
   private next = 2500;
   private winner: LoteriaView['winner'] = null;
@@ -43,6 +46,10 @@ export class Loteria implements Match {
     this.marks = nicks.map(() => range(16).map(() => false));
     this.locks = nicks.map(() => 0);
     this.bots = nicks.map((_, i) => i >= people);
+  }
+  gift(seat: number, skins: readonly EffectId[]): void {
+    if (skins.includes('buho')) this.helped.add(seat);
+    if (skins.includes('trebol')) this.marks[seat]![5] = true;
   }
   private plan(seat: number, cell: number | null, wait: number): void { this.plans.push({ seat, cell, at: this.time + wait }); }
   private mark(seat: number, cell: number): void {
@@ -76,7 +83,7 @@ export class Loteria implements Match {
       if (this.called === this.deck.length) { this.ended = true; return; }
       const card = this.deck[this.called++]!;
       this.next = this.time + (this.called === this.deck.length ? LAST : this.pace);
-      this.tables.forEach((table, seat) => { const cell = table.indexOf(card); if (this.bots[seat] && cell >= 0) this.plan(seat, cell, 600 + (300 + this.random() * 3000) * this.slow); });
+      this.tables.forEach((table, seat) => { const cell = table.indexOf(card); if (cell >= 0 && this.helped.has(seat)) this.plan(seat, cell, 500); else if (this.bots[seat] && cell >= 0) this.plan(seat, cell, 600 + (300 + this.random() * 3000) * this.slow); });
     }
     const due = this.plans.filter((p) => p.at <= this.time);
     this.plans = this.plans.filter((p) => p.at > this.time);
@@ -113,6 +120,8 @@ export class Memorama implements Match {
   private turn = 0;
   private left = CHOOSE;
   private wait = 0;
+  /** Who can still miss once without losing the turn. */
+  private readonly spare = new Set<number>();
   private think = 1500;
   private over = false;
   constructor(nicks: string[], people: number, pairs: number, random: () => number = Math.random, skill = 0.5) {
@@ -123,6 +132,10 @@ export class Memorama implements Match {
     this.taken = this.cards.map(() => null);
     this.bots = nicks.map((_, i) => i >= people);
     this.scores = nicks.map(() => 0);
+  }
+  gift(seat: number, skins: readonly EffectId[]): void {
+    if (skins.includes('buho')) this.spare.add(seat);
+    if (skins.includes('trebol')) { const one = this.taken.indexOf(null); const pair = this.cards.indexOf(this.cards[one]!, one + 1); this.taken[one] = this.taken[pair] = seat; this.scores[seat]!++; }
   }
   private open(i: number): boolean { return this.taken[i] === null && !this.up.includes(i); }
   private flip(i: number): void {
@@ -135,7 +148,11 @@ export class Memorama implements Match {
   private pass(): void { this.up = []; this.turn = (this.turn + 1) % this.nicks.length; this.left = CHOOSE; this.think = 1100; }
   private settle(): void {
     const [a, b] = this.up as [number, number];
-    if (this.cards[a] !== this.cards[b]) return this.pass();
+    if (this.cards[a] !== this.cards[b]) {
+      if (!this.spare.delete(this.turn)) return this.pass();
+      this.up = []; this.left = CHOOSE;
+      return;
+    }
     this.taken[a] = this.taken[b] = this.turn;
     this.scores[this.turn]!++;
     this.up = [];
@@ -205,10 +222,14 @@ export class Damas implements Match {
   private winner: number | null = null;
   private draw = false;
   /** Moves that the computer looks ahead, and how much it leaves to chance. */
-  private readonly depth: number;
-  private readonly luck: number;
+  private depth: number;
+  private luck: number;
   constructor(nicks: string[], people: number, random: () => number = Math.random, skill = 0.5) { this.depth = 1 + Math.round(skill * 4); this.luck = 3 + Math.max(0, 0.5 - skill) * 24; this.nicks = nicks; this.random = random; this.bots = nicks.map((_, i) => i >= people); }
 
+  gift(_seat: number, skins: readonly EffectId[]): void {
+    if (skins.includes('buho')) this.depth = Math.max(0, this.depth - 2);
+    if (skins.includes('trebol')) this.luck += 10;
+  }
   private move(m: Move): void {
     const quiet = m.takes === null && isKing(this.board[m.from]!);
     const { board, again } = play(this.board, m);

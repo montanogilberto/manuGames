@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { BALL_R, CHARGE, CLOSE, COURT, FEINT, GREEN, greenHalf, HOOP, SEND_EVERY, STEP, toHoop, type BasketAct, type BasketView, type Call } from '../../shared/arcade/basket.ts';
+import { BALL_R, CHARGE, CLOSE, COURT, FEINT, GREEN, greenHalf, HOOP, LEAP_FROM, SEND_EVERY, STEP, toHoop, type BasketAct, type BasketView, type Call } from '../../shared/arcade/basket.ts';
+import { LEAP, type Power } from '../../shared/arcade/powers.ts';
 import './basket.css';
 import { ballMesh, ballShade, pier, player, SETTING, SHIRTS, type Player } from './basketScene.ts';
-import { paintOf } from './looks.ts';
+import { putGlow, paintOf } from './looks.ts';
 import { net } from './net.ts';
+import { powerNews, powerView } from './powerView.ts';
+import { PowerPads } from './PowerPads.tsx';
 import { CALM, createStage, label, mix, mixAngle, NoGraphics, Timeline, watchKeys, type Stage } from './scene.ts';
 import { sound } from './sound.ts';
 import { Hold, Stick, TOUCH } from './touch.tsx';
@@ -17,13 +20,13 @@ const SEND_MS = 50;
 /** What is shouted stays this long, because the game does not stop. */
 const CALL_MS = 1300;
 
-interface Hud { score: [number, number]; time: string; hurry: boolean; clock: number; big: string; who: string; n: number; note: string }
+interface Hud { score: [number, number]; time: string; hurry: boolean; clock: number; big: string; who: string; n: number; note: string; cry: string; power: Power | '' | null }
 
 export default function Basket() {
   const host = useRef<HTMLDivElement>(null);
   const meter = useRef<HTMLDivElement>(null);
   const verdict = useRef<HTMLSpanElement>(null);
-  const input = useRef({ x: 0, z: 0, shoot: false, pass: false });
+  const input = useRef({ x: 0, z: 0, shoot: false, pass: false, power: false, attack: false });
   /** Says at once that a button changed: waiting for the next image would spoil the moment of letting go. */
   const soon = useRef<() => void>(() => { /* not yet */ });
   const [hud, setHud] = useState<Hud | null>(null);
@@ -49,6 +52,8 @@ export default function Basket() {
 
     const time = new Timeline<BasketView>(STEP * SEND_EVERY * 1000);
     let men: Player[] = [];
+    let extras: ReturnType<typeof powerView> | null = null;
+    let cry = { text: '', until: 0 };
     let shown = '';
     let before: BasketView | null = null;
     /** Until when each half of the people celebrates, and the camera comes closer. */
@@ -73,16 +78,25 @@ export default function Basket() {
       if (!men.length) {
         men = v.p.map((_, i) => {
           const man = player(SHIRTS[v.team[i]!]!, SKIN[i % SKIN.length]!, i, paintOf(i));
+          putGlow(man.g, i, 3.4, 1.1);
           if (i !== v.me) { const l = label(v.nicks[i]!); l.position.y = 2.7; l.scale.multiplyScalar(0.62); man.g.add(l); }
           scene.add(man.g);
           return man;
         });
+        if (v.powers) extras = powerView(stage, v.nicks.length, 0.72);
         setPlaying(v.me >= 0);
       }
       const now = performance.now();
       const mine = v.me >= 0 ? v.team[v.me]! : null;
       if (before) {
         const [bx, bz, by] = v.ball;
+        const news = powerNews(before.powers, v.powers, v.me);
+        if (news) cry = { text: news, until: now + 1300 };
+        if (v.slap && v.slap[0] !== before.slap?.[0]) {
+          const [px, pz, pa] = v.p[v.slap[1]]!;
+          men[v.slap[1]]?.release('pass'); sound.tone(700, 260, 0.12, 'triangle', v.slap[1] === v.me ? 0.16 : 0.05);
+          sparks.puff({ kind: 'spark', at: [px + Math.sin(pa) * 0.7, 1.2, pz + Math.cos(pa) * 0.7], spread: 2, life: 0.35, size: 0.07, color: '#ffe14d', power: 6 }, 12);
+        }
         if (v.thrown > before.thrown && before.own >= 0) {
           const move = before.p[before.own]![5];
           men[before.own]?.release(move === 1 || move === 2 ? 'shot' : 'pass');
@@ -114,6 +128,7 @@ export default function Basket() {
       const s = v.leftMs / 1000;
       const [n, what, who] = v.call && now - calledAt < CALL_MS ? v.call : [0, null, -1];
       const next: Hud = {
+        cry: now < cry.until ? cry.text : '', power: v.powers ? v.powers.mine : null,
         score: v.score, time: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, hurry: s <= 15, clock: v.phase === 'play' && v.own >= 0 && v.clock <= 8 ? v.clock : -1, n,
         big: what ? CALLS[what] : v.phase === 'ready' ? (v.golden ? '¡Canasta de oro!' : '¡Prepárense!') : v.phase === 'end' ? '¡Final!' : '', who: what && who >= 0 ? (who === v.me ? '¡Fuiste tú!' : v.nicks[who]!) : '',
         note: v.golden ? 'Canasta de oro: quien anote gana' : v.phase !== 'ready' ? '' : mine === null ? 'Estás mirando esta partida' : `Eres del equipo ${mine === 0 ? 'verde. Atacas a la derecha →' : 'rojo. ← Atacas a la izquierda'}`,
@@ -125,7 +140,7 @@ export default function Basket() {
     const keys = watchKeys();
     let sent = '';
     let sentAt = 0;
-    const held = { shoot: false, pass: false };
+    const held = { shoot: false, pass: false, power: false, attack: false };
     /** The bar runs here, from the moment the button goes down, so that it does not wait for the server; the server measures the same time. */
     let bar: { at: number; half: number; feet: boolean } | null = null;
     let judged: { at: number; filled: number; half: number; result: 'good' | 'bad'; text: string } | null = null;
@@ -143,12 +158,15 @@ export default function Basket() {
       const kz = (keys.any('ArrowDown', 'KeyS') ? 1 : 0) - (keys.any('ArrowUp', 'KeyW') ? 1 : 0);
       const shoot = keys.any('Space', 'KeyX') || stick.shoot;
       const pass = keys.any('KeyE', 'KeyC', 'ShiftLeft', 'ShiftRight') || stick.pass;
-      const a: BasketAct = { x: Math.round((kx || stick.x) * 50) / 50, z: Math.round((kz || stick.z) * 50) / 50, shoot, ...(pass && !held.pass && { pass: true }) };
-      const changed = shoot !== held.shoot || a.pass;
+      const power = keys.any('KeyF') || stick.power;
+      const attack = keys.any('KeyQ') || stick.attack;
+      const a: BasketAct = { ...(power && !held.power && { power: true }), ...(attack && !held.attack && { attack: true }), x: Math.round((kx || stick.x) * 50) / 50, z: Math.round((kz || stick.z) * 50) / 50, shoot, ...(pass && !held.pass && { pass: true }) };
+      const press = a.pass || a.power || a.attack;
+      const changed = shoot !== held.shoot || press;
       const [x, z, , , h] = v.p[v.me]!;
       const far = toHoop(v.team[v.me]!, x, z);
       const has = v.phase === 'play' && v.own === v.me;
-      if (shoot && !held.shoot && has && far > CLOSE && h === 0) bar = { at: now, half: greenHalf(far), feet: false };
+      if (shoot && !held.shoot && has && far > ((v.powers?.on[v.me] ?? 0) & LEAP ? LEAP_FROM : CLOSE) && h === 0) bar = { at: now, half: greenHalf(far), feet: false };
       // It began on catching the ball with the button already down.
       if (shoot && !bar && has && v.charge >= 0 && v.charge < 0.5 && held.shoot && !(judged && now - judged.at < 500)) bar = { at: now - v.charge * CHARGE * 1000, half: greenHalf(far), feet: true };
       if (bar) {
@@ -160,7 +178,7 @@ export default function Basket() {
         else if (v.charge < 0 && (bar.feet || now - bar.at > 450)) bar = null;
       }
       const text = JSON.stringify(a);
-      if (text !== sent && (changed || now - sentAt >= SEND_MS) && net.act(a)) { sent = a.pass ? '' : text; sentAt = now; held.shoot = shoot; held.pass = pass; } else if (!changed) held.pass = pass;
+      if (text !== sent && (changed || now - sentAt >= SEND_MS) && net.act(a)) { sent = press ? '' : text; sentAt = now; Object.assign(held, { shoot, pass, power, attack }); } else if (!changed) Object.assign(held, { pass, power, attack });
     };
     const hurry = () => talk(performance.now());
     soon.current = hurry;
@@ -214,11 +232,12 @@ export default function Basket() {
         const near = Math.hypot(b.ball[0] - q[0], b.ball[1] - q[1]);
         const team = b.team[i]!;
         const defends = b.own >= 0 && b.team[b.own] !== team;
-        man.move({ speed: v, h, move: q[5], has, guard: b.phase === 'play' && defends ? THREE.MathUtils.smoothstep(6 - near, 0, 3) * (1 - Math.min(1, v / 5) * 0.6) : 0, cheer: !has && (winner === team || (b.phase === 'play' && now < party[team]! - 900 && b.own < 0)), sad: winner >= 0 && winner !== team, now, dt });
+        man.move({ speed: v, h, move: q[5], has, guard: b.phase === 'play' && defends ? THREE.MathUtils.smoothstep(6 - near, 0, 3) * (1 - Math.min(1, v / 5) * 0.6) : 0, cheer: !has && (winner === team || (b.phase === 'play' && now < party[team]! - 900 && b.own < 0)), sad: winner >= 0 && winner !== team, now, dt, ballX: b.ball[0], ballZ: b.ball[1] });
         // Dust of the shoes on stopping, and on landing.
         const landed = p[4] > 0.05 && q[4] <= 0.05;
         if (h < 0.05 && ((v > 5 && Math.random() < dt * 5) || (landed && Math.random() < 0.5))) sparks.puff({ kind: 'smoke', at: [man.g.position.x, 0.12, man.g.position.z], go: [0, 0.5, 0], spread: landed ? 0.9 : 0.4, life: 0.55, size: 0.26, grow: 2.6, color: '#e8cfa4', alpha: 0.22, drag: 1.5 }, landed ? 4 : 1);
       }
+      extras?.frame(b.powers, (i) => men[i]?.g.position, now, dt);
       place.move(dt, now);
 
       old.copy(ball.position);
@@ -275,6 +294,7 @@ export default function Basket() {
     return () => { stop(); keys.stop(); removeEventListener('keydown', hurry); removeEventListener('keyup', hurry); soon.current = () => { /* closed */ }; stage.dispose(); };
   }, [again]);
 
+  const pads = <PowerPads power={hud?.power ?? null} attack="Robar" onPower={(d) => { input.current.power = d; soon.current(); }} onAttack={(d) => { input.current.attack = d; soon.current(); }} />;
   return (
     <div className="arena" ref={host}>
       <Veil show={show} />
@@ -285,12 +305,15 @@ export default function Basket() {
           <div className="scoreboard" role="status"><b data-team="0">{hud.score[0]}</b><span data-hurry={hud.hurry || undefined}>{hud.time}</span>{hud.clock >= 0 && <em className="shotclock" data-hurry={hud.clock <= 4 || undefined} aria-label="Segundos para tirar">{hud.clock}</em>}<b data-team="1">{hud.score[1]}</b></div>
           {hud.note && <p className="hint">{hud.note}</p>}
           {hud.big && <strong className="shoutout called" key={`${hud.n}${hud.big}`}>{hud.big}{hud.who && <small>{hud.who}</small>}</strong>}
+          {hud.cry && !hud.big && <strong className="shoutout cry" key={hud.cry}>{hud.cry}</strong>}
+          {!TOUCH && playing && pads}
         </>
       )}
       {TOUCH && playing && (
         <>
           <Stick on={(x, z) => { input.current.x = x; input.current.z = z; }} />
-          <div className="pads right">
+          <div className="pads right four">
+            {pads}
             <Hold label="Pasar" on={(d) => { input.current.pass = d; soon.current(); }}>Pasar</Hold>
             <Hold label="Tirar" className="main" on={(d) => { input.current.shoot = d; soon.current(); }}>Tirar</Hold>
           </div>

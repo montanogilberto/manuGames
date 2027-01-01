@@ -2,7 +2,7 @@ import type { ArcadeId, Options } from './protocol.ts';
 
 /**
  * What a player wins over time in every game that lives here: levels, goals of the day, a campaign and looks. The rules are the same for all;
- * each game only fills its entry in LOOPS. Nothing here gives an advantage in a match, and nothing is sold for real money.
+ * each game only fills its entry in LOOPS. Levels and looks give no advantage in a match (the skins of effects.ts do), and nothing is sold for real money.
  */
 
 /** Progress in one game. It travels signed inside the wallet (see server/coins.ts), so its names are short. */
@@ -189,18 +189,17 @@ export const LOOPS: Record<ArcadeId, Loop> = {
       { name: 'Leyenda del parque', options: { park: 'oasis', minutes: '3' }, aim: { win: true, score: 25 }, skill: 0.75 },
     ],
   },
-  // Provisional: roboGMO is not in the menu yet (see `soon` in src/games.ts). Its numbers are set when the game is ready.
   robogmo: {
-    unit: ['punto', 'puntos'], worth: 1, daily: 30, wears: 'tu robot',
+    unit: ['robot derribado', 'robots derribados'], worth: 1, daily: 30, wears: 'tu robot',
     stages: [
-      { name: 'Encendido', options: { mode: 'oleadas', arena: 'isla' }, aim: { score: 1 }, skill: 0.1 },
+      { name: 'Encendido', options: { mode: 'oleadas', arena: 'isla' }, aim: { score: 10 }, skill: 0.1 },
       { name: 'Defensa de la isla', options: { mode: 'oleadas', arena: 'isla' }, aim: { win: true }, skill: 0.2 },
       { name: 'Entre ruinas', options: { mode: 'todos', arena: 'ruinas' }, aim: { place: 3 }, skill: 0.3 },
       { name: 'Guardia de hielo', options: { mode: 'oleadas', arena: 'glaciar' }, aim: { win: true }, skill: 0.4 },
       { name: 'Último en pie', options: { mode: 'todos', arena: 'isla' }, aim: { win: true }, skill: 0.5 },
       { name: 'Ruinas sitiadas', options: { mode: 'oleadas', arena: 'ruinas' }, aim: { win: true }, skill: 0.6 },
       { name: 'Duelo helado', options: { mode: 'todos', arena: 'glaciar' }, aim: { win: true }, skill: 0.65 },
-      { name: 'El coloso', options: { mode: 'oleadas', arena: 'ruinas' }, aim: { win: true }, skill: 0.75 },
+      { name: 'El coloso', options: { mode: 'oleadas', arena: 'ruinas' }, aim: { win: true }, skill: 0.85 },
     ],
   },
 };

@@ -4,7 +4,7 @@ import { advance, aim, RANGE, RINGED, routeOf, SHOT, type AvionesView, type Plan
 import { floorAt, groundAt, SEND_EVERY, STEP, WORLD_R, type FlyAct, type Input, type MapId } from '../../shared/arcade/vuelo.ts';
 import './aviones.css';
 import { COLORS, css, paintballs, planeModel, planeParts, ringSet, TIP, trails } from './avionesScene.ts';
-import { paintOf } from './looks.ts';
+import { putGlow, paintOf } from './looks.ts';
 import { net } from './net.ts';
 import { CALM, createStage, label, mix, mixAngle, NoGraphics, Timeline, turnTo, watchKeys, type Stage } from './scene.ts';
 import { islandSetting, skyWorld } from './skyWorld.ts';
@@ -69,6 +69,7 @@ export default function Aviones() {
     const names: (THREE.Sprite | null)[] = [];
     const models = first.nicks.map((nick, i) => {
       const m = planeModel(stage, colors[i]!, parts);
+      putGlow(m.g, i, 9, 0);
       const l = i === me ? null : label(nick);
       if (l) { m.g.add(l); names.push(l); } else names.push(null);
       scene.add(m.g);

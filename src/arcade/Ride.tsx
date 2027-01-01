@@ -3,7 +3,7 @@ import { mod, SEND_EVERY, spot, STEP, trackOf } from '../../shared/arcade/kart.t
 import { RAMP, ride, SPECS, type Machine, type Ride as RideState, type RideAct, type RideInput, type RideView } from '../../shared/arcade/ride.ts';
 import { COLORS } from './kartScene.ts';
 import { LOOKS, world } from './kartWorld.ts';
-import { paintOf, type Paint } from './looks.ts';
+import { putGlow, paintOf, type Paint } from './looks.ts';
 import { net } from './net.ts';
 import { GLOW, ramps, refill, rider, rideParts, rideSetting, shore, TITLES, type Rider } from './rideScene.ts';
 import { CALM, createStage, label, mix, mixAngle, NoGraphics, Timeline, turnTo, watchKeys, type Stage } from './scene.ts';
@@ -61,6 +61,7 @@ export function RideScreen({ machine }: { machine: Machine }) {
     const names: { l: ReturnType<typeof label>; w: number; h: number }[] = [];
     const models: Rider[] = first.nicks.map((nick, i) => {
       const m = rider(machine, looks[i]!, parts, i);
+      putGlow(m.g, i, 4.2, 0.9);
       if (i !== me) { const l = label(nick); l.position.y = 2.5; l.scale.multiplyScalar(0.75); m.g.add(l); names[i] = { l, w: l.scale.x, h: l.scale.y }; }
       scene.add(m.g);
       return m;

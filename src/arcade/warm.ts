@@ -21,17 +21,17 @@ async function prepare(game: ArcadeId, options: Options, stopped: () => boolean)
 }
 export type Fill = { setting: import('./scene.ts').Setting; add: (stage: import('./scene.ts').Stage) => void };
 async function kart(id: string): Promise<Fill> {
-  const [{ settingOf, world }, { boxModel, kartModel, kartParts, skids }, { trackOf }] = await Promise.all([import('./kartWorld.ts'), import('./kartScene.ts'), import('../../shared/arcade/kart.ts')]);
-  return { setting: settingOf(id), add: (stage) => { const model = kartModel(0xffffff, kartParts()); for (const f of model.flames) f.visible = true; const [x, z] = [trackOf(id).x[0]!, trackOf(id).z[0]!]; stage.camera.position.set(x, 4, z - 9); stage.camera.lookAt(x, 1, z); stage.scene.add(world(stage, trackOf(id)), model.g, boxModel(), skids(1, stage.time).mesh); } };
+  const [{ settingOf, world }, { boxModel, kartModel, kartParts }, { trackOf }] = await Promise.all([import('./kartWorld.ts'), import('./kartScene.ts'), import('../../shared/arcade/kart.ts')]);
+  return { setting: settingOf(id), add: (stage) => { const model = kartModel(0xffffff, kartParts()); for (const f of model.flames) f.visible = true; const [x, z] = [trackOf(id).x[0]!, trackOf(id).z[0]!]; stage.camera.position.set(x, 4, z - 9); stage.camera.lookAt(x, 1, z); stage.scene.add(world(stage, trackOf(id)), model.g, boxModel()); } };
 }
-async function gol(): Promise<Fill> {
-  const [{ ballMesh, SETTING, stadium }, { footballer }] = await Promise.all([import('./stadium.ts'), import('./footballer.ts')]);
-  return { setting: SETTING, add: (stage) => { stage.camera.position.set(0, 17, 25); stage.camera.lookAt(0, 0, 0); stage.scene.add(stadium(stage).g, ballMesh(1), footballer(0xffffff, 0xffffff, false, 0).g); } };
+async function gol(rain: boolean): Promise<Fill> {
+  const [{ ballMesh, settingFor, stadium }, { footballer }] = await Promise.all([import('./stadium.ts'), import('./footballer.ts')]);
+  return { setting: settingFor(rain), add: (stage) => { stage.camera.position.set(0, 17, 25); stage.camera.lookAt(0, 0, 0); stage.scene.add(stadium(stage, rain).g, ballMesh(1), footballer(0xffffff, 0xffffff, false, 0).g); } };
 }
 /** Each new game brings its own `fill`, next to its scene. */
 const FILLS: Partial<Record<ArcadeId, (options: Options) => Promise<Fill>>> = {
   kartgmo: (o) => kart(o.track!),
-  golgmo: gol,
+  golgmo: (o) => gol(o.weather === 'lluvia'),
   basketgmo: async () => (await import('./basketScene.ts')).fill(),
   avionesgmo: async (o) => (await import('./avionesScene.ts')).fill(o.map as MapId),
   pajarosgmo: async (o) => (await import('./pajarosScene.ts')).fill(o.map as MapId),

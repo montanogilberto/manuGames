@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { SETTINGS, type ArcadeId, type RoomView } from '../../shared/arcade/protocol.ts';
+import { EFFECTS } from '../../shared/arcade/effects.ts';
 import { lookOf, stageOf } from '../../shared/arcade/progress.ts';
 import { useCoins } from '../coins.ts';
 import { Prize } from '../CoinCount.tsx';
@@ -29,14 +30,14 @@ const NAMES: Record<ArcadeId, string> = { kartgmo: 'kartGMO', golgmo: 'golGMO', 
 const touch = matchMedia('(pointer: coarse)').matches;
 const HELP: Record<ArcadeId, () => string[]> = {
   kartgmo: () => touch
-    ? ['El kart acelera solo. Da vuelta con los botones de la izquierda.', 'Mantén Derrapar en una curva y suelta para salir con turbo.', 'Pasa por las cajas y toca el objeto para usarlo.']
-    : ['Flechas o WASD para manejar.', 'Mantén Espacio en una curva para derrapar; al soltar sales con turbo.', 'Pasa por las cajas y usa el objeto con E o Mayús.'],
+    ? ['El kart acelera solo. Da vuelta con los botones de la izquierda.', 'Mantén Derrapar en una curva y suelta para salir con turbo.', 'Pasa por las cajas y toca el objeto para usarlo: escudo, rayo, pastel volador, globo de agua, súper velocidad y más.']
+    : ['Flechas o WASD para manejar.', 'Mantén Espacio en una curva para derrapar; al soltar sales con turbo.', 'Pasa por las cajas y usa el objeto con E o Mayús: escudo, rayo, pastel volador, globo de agua, súper velocidad y más.'],
   golgmo: () => touch
-    ? ['Muévete con el dedo en la mitad izquierda de la pantalla.', 'Tirar apunta a la portería si la tienes enfrente. Pasar busca a tu equipo.', 'Acércate a un rival para quitarle el balón.']
-    : ['Flechas o WASD para moverte.', 'Espacio para tirar y E para pasar.', 'Acércate a un rival para quitarle el balón.'],
+    ? ['Muévete con el dedo en la mitad izquierda de la pantalla.', 'Tirar apunta a la portería si la tienes enfrente. Mantenlo para cargar un tiro más fuerte.', 'Pasar busca a tu equipo; mantenlo para un pase alto.', 'Barrida le quita el balón al rival que tengas cerca.', 'Junta las burbujas de colores y toca Poder: súper tiro, súper pase, rayo o hielo.']
+    : ['Flechas o WASD para moverte.', 'Espacio para tirar y E para pasar. Mantén la tecla para un tiro más fuerte o un pase alto.', 'Q para barrerte y quitar el balón.', 'Junta las burbujas de colores y usa el poder con F: súper tiro, súper pase, rayo o hielo.'],
   basketgmo: () => touch
-    ? ['Muévete con el dedo en la mitad izquierda de la pantalla.', 'Mantén Tirar y suelta cuando la barra esté en verde. De lejos vale 3.', 'Sin el balón, Tirar salta a bloquear. Acércate a un rival para robarlo.']
-    : ['Flechas o WASD para moverte.', 'Mantén Espacio para tirar y suelta en verde; E para pasar. De lejos vale 3.', 'Sin el balón, Espacio salta a bloquear. Acércate a un rival para robarlo.'],
+    ? ['Muévete con el dedo en la mitad izquierda de la pantalla.', 'Mantén Tirar y suelta cuando la barra esté en verde. De lejos vale 3.', 'Sin el balón, Tirar salta a bloquear y Robar le quita el balón a quien tengas cerca.', 'Junta las burbujas de colores y toca Poder: súper tiro, súper salto, rayo o hielo.']
+    : ['Flechas o WASD para moverte.', 'Mantén Espacio para tirar y suelta en verde; E para pasar. De lejos vale 3.', 'Sin el balón, Espacio salta a bloquear y Q le quita el balón a quien tengas cerca.', 'Junta las burbujas de colores y usa el poder con F: súper tiro, súper salto, rayo o hielo.'],
   avionesgmo: () => touch
     ? ['El avión avanza solo. Dirígelo con el dedo en la mitad izquierda.', 'Turbo gasta la carga, que se llena al cruzar aros.', 'Pintura le quita velocidad a quien le atines.']
     : ['Flechas o WASD: izquierda y derecha giran; arriba y abajo suben y bajan.', 'Espacio para el turbo, que se llena al cruzar aros.', 'E o Mayús lanza pintura: le quita velocidad a quien le atines.'],
@@ -50,12 +51,12 @@ const HELP: Record<ArcadeId, () => string[]> = {
     ? ['La moto acelera sola. Dirígela con los botones de la izquierda.', 'Turbo gasta la carga, que se llena con las piruetas.', 'En el aire, mantén Frenar para dar la vuelta. Cae derecho o te caes.']
     : ['Flechas o WASD para manejar.', 'Espacio para el turbo, que se llena con las piruetas.', 'En el aire, mantén abajo para dar la vuelta. Cae derecho o te caes.'],
   patinetagmo: () => touch
-    ? ['Dirígela con el dedo en la mitad izquierda.', 'Saltar te sube a los tubos; Truco gira la tabla en el aire.', 'Junta trucos sin caerte para multiplicar los puntos.']
-    : ['Flechas o WASD para patinar.', 'Espacio para saltar y subirte a los tubos; E para girar la tabla en el aire.', 'Junta trucos sin caerte para multiplicar los puntos.'],
+    ? ['Dirígela con el dedo en la mitad izquierda.', 'Saltar te sube a los tubos; Truco gira la tabla en el aire.', 'Junta trucos sin caerte para multiplicar los puntos.', 'Empujar tira a quien tengas cerca. Junta las burbujas de colores y toca Poder.']
+    : ['Flechas o WASD para patinar.', 'Espacio para saltar y subirte a los tubos; E para girar la tabla en el aire.', 'Junta trucos sin caerte para multiplicar los puntos.', 'Q empuja a quien tengas cerca. Junta las burbujas de colores y usa el poder con F.'],
   robogmo: () => touch
-    ? ['Muévete con el dedo en la mitad izquierda. Mantén Disparar: apunta solo al más cercano.', 'Esquivar te quita de en medio.', 'Pulso, cuando está cargado, empuja a todos los de cerca.']
-    : ['WASD o flechas para moverte y el ratón para apuntar.', 'Clic o Espacio para disparar y Mayús para esquivar.', 'E lanza el pulso, cuando está cargado: empuja a todos los de cerca.'],
-  bloquesgmo: () => ['Arrastra las piezas al tablero.', 'Las filas y columnas completas desaparecen. Varias a la vez valen mucho más.', 'Todos reciben las mismas piezas. Gana quien haga más puntos.'],
+    ? ['Muévete con el dedo en la mitad izquierda. Mantén Disparar: apunta solo al más cercano.', 'Esquivar te quita de en medio.', 'Pulso, cuando está cargado, empuja a todos los de cerca.', 'Los cristales dan súper disparo, armadura o hielo para las máquinas.']
+    : ['WASD o flechas para moverte y el ratón para apuntar.', 'Clic o Espacio para disparar y Mayús para esquivar.', 'E lanza el pulso, cuando está cargado: empuja a todos los de cerca.', 'Los cristales dan súper disparo, armadura o hielo para las máquinas.'],
+  bloquesgmo: () => ['Arrastra las piezas al tablero.', 'Las filas y columnas completas desaparecen. Varias a la vez valen mucho más.', 'Cada 5 líneas ganas un poder: bomba de color o piezas nuevas.', 'Todos reciben las mismas piezas. Gana quien haga más puntos.'],
   mesagmo: () => [],
 };
 const TABLE_HELP: Record<string, string[]> = {
@@ -165,7 +166,7 @@ function Lobby({ room, warming }: { room: RoomView; warming: boolean }) {
         <section>
           <h2>Jugadores</h2>
           <ul className="people">{room.players.map((p, i) => (
-            <li key={p.nick}><Avatar nick={p.nick} state={p.here ? 'online' : 'away'} /><div><strong>{p.nick}{p.me && ' (tú)'}</strong><span>{!p.here ? 'Se cortó su conexión' : i >= room.max ? 'Va a mirar' : p.host ? 'Creó la sala' : 'Listo'}{p.level !== null && ` · Nivel ${p.level}`}</span></div></li>
+            <li key={p.nick}><Avatar nick={p.nick} state={p.here ? 'online' : 'away'} /><div><strong>{p.nick}{p.me && ' (tú)'}</strong><span>{!p.here ? 'Se cortó su conexión' : i >= room.max ? 'Va a mirar' : p.host ? 'Creó la sala' : 'Listo'}{p.level !== null && ` · Nivel ${p.level}`}{p.effects.length > 0 && <> · <span title="Sus skins">{p.effects.map((e) => EFFECTS[e].icon).join(' ')}</span></>}</span></div></li>
           ))}</ul>
           {watching > 0 && <p className="note flat">Aquí juegan {room.max} a la vez; los demás miran.</p>}
         </section>
@@ -188,7 +189,9 @@ function Results({ room }: { room: RoomView }) {
   const mine = room.results!.find((r) => r.me);
   const winners = room.results!.filter((r) => r.place === 1);
   const draw = winners.length > 1 && winners.length === room.results!.length;
-  const title = room.passed ? '¡Etapa superada!' : draw ? '¡Empate!' : mine?.place === 1 ? '¡Ganaste!' : room.results!.length === 1 ? '¡Buena partida!' : winners.length === 1 ? `Ganó ${winners[0]!.nick}` : 'Terminó la partida';
+  // Against the waves everyone wins or loses together, and all have the same place.
+  const together = room.game === 'robogmo' && (room.stage === null ? room.options : stageOf(room.game, room.stage).options).mode === 'oleadas';
+  const title = room.passed ? '¡Etapa superada!' : together ? (mine ?? room.results![0]!).place === 1 ? '¡Arena defendida!' : 'Cayó la arena' : draw ? '¡Empate!' : mine?.place === 1 ? '¡Ganaste!' : room.results!.length === 1 ? '¡Buena partida!' : winners.length === 1 ? `Ganó ${winners[0]!.nick}` : 'Terminó la partida';
   useEffect(() => { if (mine?.place === 1) sound.win(); else sound.good(); }, [mine?.place]);
   return (
     <div className="results" role="dialog" aria-label="Resultados">
@@ -234,7 +237,7 @@ export function ArcadeApp({ game }: { game: ArcadeId }) {
   }, [look]);
   useEffect(() => { document.title = `${NAMES[game]} · manuGames`; }, [game]);
   // The 3D is got ready while people wait, once they stop changing the settings.
-  const place = room?.phase === 'lobby' && SOLID.includes(game) ? room.options.track ?? room.options.map ?? room.options.park ?? room.options.arena ?? 'field' : null;
+  const place = room?.phase === 'lobby' && SOLID.includes(game) ? room.options.track ?? room.options.map ?? room.options.park ?? room.options.arena ?? room.options.weather ?? 'field' : null;
   const [warming, setWarming] = useState(false);
   const turn = useRef(0);
   useEffect(() => {
@@ -243,7 +246,7 @@ export function ArcadeApp({ game }: { game: ArcadeId }) {
     setWarming(true);
     const mine = ++turn.current;
     const wait = setTimeout(() => {
-      void import('./warm.ts').then(({ warm }) => warm(game, { track: place, map: place, park: place, arena: place }, () => off)).finally(() => { if (!off) setWarming(false); });
+      void import('./warm.ts').then(({ warm }) => warm(game, { track: place, map: place, park: place, arena: place, weather: place }, () => off)).finally(() => { if (!off) setWarming(false); });
     }, 900);
     // If the match starts first, what is half done ends anyway, and then the match opens.
     return () => { off = true; clearTimeout(wait); void import('./warm.ts').then(({ warmed }) => warmed()).finally(() => { if (turn.current === mine) setWarming(false); }); };

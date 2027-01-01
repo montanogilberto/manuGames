@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { CARDS, FACES, isKing, ownerOf, type DamasView, type LoteriaView, type MemoramaView, type MesaAct, type MesaView } from '../../shared/arcade/mesa.ts';
+import { Backdrop, cheer } from './Backdrop.tsx';
+import { MesaTable, solid } from './MesaTable.tsx';
+import { shine } from './shine.ts';
 import { net, useNet } from './net.ts';
 import { sound } from './sound.ts';
 
@@ -7,7 +10,7 @@ const act = (a: MesaAct) => net.act(a);
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 function Scores({ nicks, me, turn, notes }: { nicks: string[]; me: number; turn?: number; notes: string[] }) {
-  return <ul className="scores">{nicks.map((nick, i) => <li key={nick} data-turn={turn === i || undefined}><span>{i === me ? 'Tú' : nick}</span><b>{notes[i]}</b></li>)}</ul>;
+  return <ul className="scores">{nicks.map((nick, i) => <li key={nick} data-turn={turn === i || undefined} {...shine(i)}><span>{i === me ? 'Tú' : nick}</span><b>{notes[i]}</b></li>)}</ul>;
 }
 
 function Loteria({ v }: { v: LoteriaView }) {
@@ -23,6 +26,8 @@ function Loteria({ v }: { v: LoteriaView }) {
   };
   const table = v.winner && v.winner.seat !== v.me ? v.winner.table : v.table;
   const line = v.winner?.line ?? [];
+  const won = v.winner !== null;
+  useEffect(() => { if (won) cheer(3); }, [won]);
   return (
     <main className="table">
       <div className="caller">
@@ -48,8 +53,9 @@ function Memorama({ v }: { v: MemoramaView }) {
   const mine = v.turn === v.me && !v.over;
   const total = v.scores.reduce((a, b) => a + b, 0);
   const before = useRef(total);
-  useEffect(() => { if (v.up.length) sound.tone(420, 560, 0.08); }, [v.up.length]);
-  useEffect(() => { if (total > before.current) sound.good(); before.current = total; }, [total]);
+  useEffect(() => { if (v.up.length && !solid.on) sound.tone(420, 560, 0.08); }, [v.up.length]);
+  useEffect(() => { if (total > before.current) { sound.good(); cheer(); } before.current = total; }, [total]);
+  useEffect(() => { if (v.over) cheer(3); }, [v.over]);
   return (
     <main className="table one">
       <Scores nicks={v.nicks} me={v.me} turn={v.turn} notes={v.scores.map(String)} />
@@ -73,7 +79,9 @@ function Damas({ v }: { v: DamasView }) {
   const goals = v.moves.filter((m) => m.from === from).map((m) => m.to);
   const must = v.moves.some((m) => m.takes !== null);
   const last = v.last && `${v.last.from}-${v.last.to}`;
-  useEffect(() => { if (last) sound.tone(300, 200, 0.09, 'square', 0.07); }, [last]);
+  useEffect(() => { if (last && !solid.on) sound.tone(300, 200, 0.09, 'square', 0.07); }, [last]);
+  const won = v.winner !== null;
+  useEffect(() => { if (won) cheer(3); }, [won]);
   const count = (who: number) => v.board.filter((p) => ownerOf(p) === who).length;
   // Everyone sees their own pieces near them.
   const cells = v.me === 1 ? range(64).reverse() : range(64);
@@ -104,5 +112,6 @@ function Damas({ v }: { v: DamasView }) {
 export default function Mesa() {
   const v = useNet((s) => s.view) as MesaView | null;
   if (!v) return null;
-  return v.play === 'loteria' ? <Loteria v={v} /> : v.play === 'memorama' ? <Memorama v={v} /> : <Damas v={v} />;
+  // The backdrop is only there while there is no 3D table: one 3D scene at a time.
+  return <MesaTable v={v} behind={<Backdrop />}>{v.play === 'loteria' ? <Loteria v={v} /> : v.play === 'memorama' ? <Memorama v={v} /> : <Damas v={v} />}</MesaTable>;
 }

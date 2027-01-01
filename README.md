@@ -26,7 +26,7 @@ Los juegos se abren como página completa porque sus servidores no permiten most
 
 ## Juegos dentro de manuGames
 
-kartGMO, golGMO, basketGMO, avionesGMO, pajarosGMO, biciGMO, motoGMO, patinetaGMO, bloquesGMO y mesaGMO (lotería, memorama y damas) viven aquí mismo, en la página `/jugar/`. Se publican junto con el menú y no necesitan otro servidor. El 3D (three.js) solo se descarga al abrir un juego que lo usa.
+kartGMO, golGMO, basketGMO, avionesGMO, pajarosGMO, biciGMO, motoGMO, patinetaGMO, roboGMO, bloquesGMO y mesaGMO (lotería, memorama y damas) viven aquí mismo, en la página `/jugar/`. Se publican junto con el menú y no necesitan otro servidor. El 3D (three.js) solo se descarga al abrir un juego que lo usa.
 
 | Parte | Dónde |
 | --- | --- |
@@ -45,8 +45,6 @@ kartGMO, golGMO, basketGMO, avionesGMO, pajarosGMO, biciGMO, motoGMO, patinetaGM
 Para agregar otro: sus opciones en `SETTINGS` ([`protocol.ts`](shared/arcade/protocol.ts)), un `Kind` en [`kinds.ts`](server/arcade/kinds.ts), su pantalla en `SCREENS` ([`ArcadeApp.tsx`](src/arcade/ArcadeApp.tsx)), su campaña en `LOOPS` ([`progress.ts`](shared/arcade/progress.ts)), y su entrada en `shared/catalog.ts` y `src/games.ts` con `...here('id')`.
 
 ### Progreso
-
-roboGMO está registrado, pero todavía no sale en el menú: tiene `soon: true` en `src/games.ts`. Al terminarlo, quita esa línea y ajusta su campaña en `LOOPS`.
 
 Todos tienen niveles, metas del día, campaña, liga, eventos de la semana y estilos. Las reglas y el porqué están en [`docs/LOOPS.md`](docs/LOOPS.md).
 
@@ -96,7 +94,7 @@ La skin cambia el fondo y el adorno del avatar, y la ven los demás en Amigos, l
 
 ### GMUs
 
-Son las monedas de manuGames. Se ganan jugando y solo sirven para desbloquear skins del perfil y estilos de los juegos: **no se compran, no se venden, no se regalan ni valen dinero**.
+Son las monedas de manuGames. Se ganan jugando y solo sirven para desbloquear skins del perfil, estilos de los juegos y skins con poder (ver [LOOPS](docs/LOOPS.md#skins-con-poder)): **no se compran, no se venden, no se regalan ni valen dinero**.
 
 - Terminar una partida de los juegos que viven aquí da 10; ganarle a alguien (también a la computadora), 30. Las metas del día y la campaña dan más. Solo a quien sigue conectado e hizo algo en la partida. superGMO, fightGMO y Quinto Asalto todavía no dan.
 - Los premios están en [`shared/coins.ts`](shared/coins.ts) y los precios en [`shared/skins.ts`](shared/skins.ts). La skin Clásica es gratis.

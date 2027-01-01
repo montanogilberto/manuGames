@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { EFFECT_IDS, EFFECTS, SLOTS, SLOTS_OF, type EffectId, type Slot } from '../../shared/arcade/effects.ts';
 import { aimText, campaignDone, CAMPAIGN_COINS, dayOf, eventLeft, eventOf, GOAL_COINS, goalsOf, levelOf, LOOKS, lookOf, LOOPS, newProgress, ownsLook, rankOf, STAGE_COINS, stageOf, TOP_LEVEL, type LookId } from '../../shared/arcade/progress.ts';
 import { SETTINGS, type ArcadeId, type RoomView } from '../../shared/arcade/protocol.ts';
 import { Coin, CoinCount } from '../CoinCount.tsx';
@@ -40,6 +41,7 @@ export function ProgressPanel({ game, host }: { game: ArcadeId; host: boolean })
         </div>
       </section>
       <Campaign key={p.s} game={game} host={host} passed={p.s} />
+      <Effects slots={SLOTS_OF[game]} />
       <Looks game={game} />
     </>
   );
@@ -110,6 +112,55 @@ function Looks({ game }: { game: ArcadeId }) {
           {look.price && missing <= 0 && <button className="play small" type="button" disabled={busy} aria-busy={doing === 'look'} onClick={() => void wear(wanted!)}>{doing === 'look' ? <><span className="spinner" />Desbloqueando…</> : 'Desbloquear'}</button>}
           <button className="plain small" type="button" disabled={busy} onClick={() => { setWanted(null); coins.clearError(); }}>Cerrar</button>
         </div>}
+        {error && <p className="problem" role="alert">{error}</p>}
+      </div>
+    </section>
+  );
+}
+
+/** Skins with an advantage for this game. */
+function Effects({ slots }: { slots: Slot[] }) {
+  const { purse, doing, error } = useCoins();
+  /** Look waiting for a yes before spending, or being put on or taken off. */
+  const [wanted, setWanted] = useState<EffectId | null>(null);
+  const busy = doing !== null;
+  const { effects, using, coins: have } = purse!;
+  const wear = async (id: EffectId, on: boolean) => { setWanted(id); if (await coins.effect(id, on)) setWanted(null); };
+  const pick = (id: EffectId) => { coins.clearError(); if (using.includes(id)) setWanted(null); else if (effects.includes(id)) void wear(id, true); else setWanted(id); };
+  const asked = wanted && !effects.includes(wanted) ? EFFECTS[wanted] : null;
+  const missing = asked ? asked.price - have : 0;
+  return (
+    <section>
+      <h2>Tienda de skins con poder</h2>
+      <div className="panel wide">
+        <div className="shop-top"><p className="note flat">Skins únicos: cada uno tiene su resplandor y una ventaja. Los compras una vez y sirven en todos los juegos que tienen ese poder. La ventaja cuenta en todas las partidas, también contra otras personas.</p><CoinCount /></div>
+        {slots.map((slot) => {
+          const on = EFFECT_IDS.find((id) => EFFECTS[id].slot === slot && using.includes(id));
+          return (
+            <div className="field" key={slot}><span>{SLOTS[slot][1]}</span>
+              <div className="looks effects" role="group" aria-label={SLOTS[slot][1]}>
+                <button type="button" aria-pressed={!on} aria-busy={doing === 'effect' && wanted === on} disabled={busy} onClick={() => { coins.clearError(); if (on) void wear(on, false); else setWanted(null); }}><i aria-hidden="true">{SLOTS[slot][0]}</i><span>Normal</span><small>{on ? 'Tuyo' : 'Puesto'}</small></button>
+                {EFFECT_IDS.filter((id) => EFFECTS[id].slot === slot).map((id) => {
+                  const e = EFFECTS[id];
+                  const mine = effects.includes(id);
+                  const saving = doing === 'effect' && wanted === id;
+                  return (
+                    <button type="button" key={id} aria-pressed={on === id} aria-busy={saving} data-wanted={wanted === id || undefined} data-closed={!mine || undefined} disabled={busy} onClick={() => pick(id)}>
+                      <i aria-hidden="true" style={{ background: hex(e.color) }}>{e.icon}</i><span>{e.name}</span>
+                      <small>{saving ? <span className="spinner" /> : on === id ? 'Puesto' : mine ? 'Tuyo' : <span className="count"><Coin />{e.price}</span>}</small>
+                    </button>
+                  );
+                })}
+              </div>
+              {on && asked?.slot !== slot && <p className="note flat"><strong>{EFFECTS[on].name}:</strong> {EFFECTS[on].gives}</p>}
+              {asked?.slot === slot && <div className="row">
+                <p><strong>{asked.name}:</strong> {asked.gives}<br />{missing > 0 ? `Te faltan ${missing} GMUs. Se ganan jugando.` : `¿Comprar por ${asked.price} GMUs?`}</p>
+                {missing <= 0 && <button className="play small" type="button" disabled={busy} aria-busy={doing === 'effect'} onClick={() => void wear(wanted!, true)}>{doing === 'effect' ? <><span className="spinner" />Comprando…</> : 'Comprar'}</button>}
+                <button className="plain small" type="button" disabled={busy} onClick={() => { setWanted(null); coins.clearError(); }}>Cerrar</button>
+              </div>}
+            </div>
+          );
+        })}
         {error && <p className="problem" role="alert">{error}</p>}
       </div>
     </section>

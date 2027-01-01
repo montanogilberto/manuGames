@@ -1,5 +1,7 @@
+import type { EffectId } from '../../shared/arcade/effects.ts';
 import { CARRY, fishAt, NEST_H, NEST_R, PER_SCHOOL, SCHOOLS, sitesOf, soar, WORTH, type News, type PajarosView, type Sites } from '../../shared/arcade/pajaros.ts';
 import { BIRD, COUNTDOWN_MS, floorAt, IDLE, MAPS, pilot, SEATS, SEND_EVERY, startFlyer, STEP, turnTo, type Flyer, type Input, type MapId } from '../../shared/arcade/vuelo.ts';
+import { BLOW, REST } from './perks.ts';
 import type { Kind, Match } from './rooms.ts';
 
 const STEP_MS = STEP * 1000;
@@ -41,6 +43,7 @@ export class Fishing implements Match {
   private news: { at: number; item: News }[] = [];
   private id = 0;
   private t = -COUNTDOWN_MS;
+  private readonly skins: (readonly EffectId[])[] = [];
   private over = false;
   constructor(nicks: string[], people: number, map: MapId, minutes: number, skill = 0.5, random: () => number = Math.random) {
     this.nicks = nicks; this.map = map; this.long = minutes * 60_000; this.skill = Math.max(0, Math.min(1, skill)); this.random = random;
@@ -142,7 +145,13 @@ export class Fishing implements Match {
   }
 
   private tell(kind: News[1], who: number, from: number, many: number): void { this.news.push({ at: this.t, item: [++this.id, kind, who, from, many] }); }
-  private go(b: Bird, input: Input): void { soar(b.k, input, this.map, b.fish.length, b.bot ? b.pace : 1); this.reach(b); }
+  gift(seat: number, skins: readonly EffectId[]): void { this.skins[seat] = skins; if (skins.includes('fenix')) this.birds[seat]!.k.charge = 1; }
+  private help(b: Bird): void {
+    const skins = this.skins[this.birds.indexOf(b)];
+    if (skins?.includes('fenix') && !b.k.pushing) b.k.charge = Math.min(1, b.k.charge + REST * STEP);
+    if (skins?.includes('fantasma')) b.k.spin = Math.min(b.k.spin, BLOW);
+  }
+  private go(b: Bird, input: Input): void { soar(b.k, input, this.map, b.fish.length, b.bot ? b.pace : 1); this.help(b); this.reach(b); }
   /** What a bird touches after each of its steps: fish, and its nest. */
   private reach(b: Bird): void {
     const { k } = b;
