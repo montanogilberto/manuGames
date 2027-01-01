@@ -2,17 +2,20 @@
 -- Una ronda de patinetaGMO: server/arcade/patineta.ts en Luau. El servidor decide todo.
 local Rules = require(game:GetService("ReplicatedStorage").Shared.Rules)
 local Inputs = require(script.Parent.Inputs)
+local Powers = require(script.Parent.Powers)
 
 local STEP_MS = Rules.STEP * 1000
 local STAR_MS = 9000
 local STAR_POINTS = 150
 local ENDS_MS = 2 * 60_000
 local SKILL = 0.5
+-- Empujar: metros que alcanza, lo que se espera para el siguiente, la paz de quien se cayó (en milisegundos) y sus puntos.
+local SHOVE = { reach = 2.6, rest = 2500, peace = 4500, points = 100 }
 
 -- Lo que busca la computadora: un tubo (y por qué punta) o un lugar.
 type Goal = { rail: Rules.Rail?, way: number, lined: boolean, x: number, z: number, ends: number }
 type Plan = { turn: number, flips: number, wrong: boolean }
-type Rider = { s: Rules.Skater, bot: boolean, q: Inputs.Queue, pushing: boolean, goal: Goal?, plan: Plan?, hopAt: number }
+type Rider = { s: Rules.Skater, bot: boolean, q: Inputs.Queue, pushing: boolean, goal: Goal?, plan: Plan?, hopAt: number, shoveAt: number, safeAt: number }
 
 local function round(v: number, k: number): number
 	return math.floor(v * k + 0.5) / k
@@ -35,23 +38,85 @@ Match.__index = Match
 
 export type Match = typeof(setmetatable({} :: {
 	map: string, nicks: { string }, park: Rules.Park, random: () -> number, riders: { Rider }, starAt: { number }, t: number, over: boolean,
+	powers: Powers.Powers, shoved: { number }?,
 }, Match))
 
 function Match.new(nicks: { string }, people: number, map: string, random: (() -> number)?): Match
+	local dice = random or math.random :: any
 	local park = Rules.PARKS[map]
 	local riders: { Rider } = {}
 	for i = 1, #nicks do
-		riders[i] = { s = Rules.newSkater(i - 1), bot = i > people, q = Inputs.new(0), pushing = false, goal = nil, plan = nil, hopAt = 0 }
+		riders[i] = { s = Rules.newSkater(i - 1), bot = i > people, q = Inputs.new(0), pushing = false, goal = nil, plan = nil, hopAt = 0, shoveAt = 0, safeAt = 3000 }
 	end
 	return setmetatable({
-		map = map, nicks = nicks, park = park, random = random or math.random :: any, riders = riders,
+		map = map, nicks = nicks, park = park, random = dice, riders = riders,
 		starAt = table.create(#park.stars, 0), t = -Rules.START_MS, over = false,
+		powers = Powers.new(#nicks, { x = Rules.PARK.x - 7, z = Rules.PARK.z - 7, reach = 1.7 }, dice), shoved = nil,
 	}, Match)
 end
 
+-- Se resbala y se cae, salvo que se acabe de levantar.
+local function topple(self: Match, i: number): boolean
+	local r = self.riders[i]
+	if r.s.fall > 0 or self.t < r.safeAt then
+		return false
+	end
+	Rules.drop(r.s)
+	r.safeAt = self.t + SHOVE.peace
+	return true
+end
+local function power(self: Match, i: number)
+	local seat, s = self.powers.seats[i], self.riders[i].s
+	local kind = seat.has
+	if kind == "" or s.fall > 0 then
+		return
+	end
+	local victim = self.powers:use(i, self.riders)
+	if kind == "rayo" then
+		s.fast = seat.fast
+	elseif kind == "salto" then
+		s.leap = seat.leap
+	elseif victim then
+		topple(self, victim)
+	end
+end
+-- Un empujón hacia adelante: quien está junto se cae.
+local function shove(self: Match, i: number)
+	local r = self.riders[i]
+	local s = r.s
+	if self.t < r.shoveAt or s.fall > 0 then
+		return
+	end
+	r.shoveAt = self.t + SHOVE.rest
+	if not s.air and s.rail == 0 then
+		s.v = math.min(14, s.v + 3)
+	end
+	local who, best = 0, SHOVE.reach
+	for o, other in self.riders do
+		local far = hypot(other.s.x - s.x, other.s.z - s.z)
+		if o ~= i and math.abs(other.s.y - s.y) <= 1.2 and far < best then
+			who, best = o, far
+		end
+	end
+	if who > 0 and topple(self, who) then
+		s.score += SHOVE.points
+	else
+		who = 0
+	end
+	self.shoved = { (if self.shoved then self.shoved[1] else 0) + 1, i, who }
+end
+
+-- `n` es el número del último paso, o lo que decide el servidor: "power" (usar el poder) o "attack" (empujar).
 function Match.act(self: Match, seat: number, n: unknown, steps: unknown)
 	local r = self.riders[seat]
-	if not r.bot and not self.over then
+	if r.bot or self.over then
+		return
+	end
+	if n == "power" or n == "attack" then
+		if self.t >= 0 then
+			(if n == "power" then power else shove)(self, seat)
+		end
+	else
 		Inputs.push(r.q, self.t, n, steps, -1)
 	end
 end
@@ -62,7 +127,9 @@ function Match.take(self: Match, seat: number, nick: string)
 	local r = self.riders[seat]
 	-- Los puntos de la computadora no son de quien llega.
 	local s = Rules.newSkater(seat - 1)
+	self.powers:clear(seat)
 	r.s, r.bot, r.q, r.goal, r.plan, self.nicks[seat] = s, false, Inputs.new(self.t), nil, nil, nick
+	r.shoveAt, r.safeAt = 0, self.t + 3000
 end
 function Match.leave(self: Match, seat: number)
 	local r = self.riders[seat]
@@ -234,6 +301,23 @@ function Match.step(self: Match)
 			end, never)
 		end
 	end
+	local powers, random = self.powers, self.random
+	powers:step(Rules.STEP, self.riders)
+	for i, r in self.riders do
+		if r.bot and powers:wants(i, random() < 0.01) then
+			power(self, i)
+		end
+	end
+	for i, r in self.riders do
+		if r.bot and self.t > r.shoveAt and random() < 0.004 + SKILL * 0.006 then
+			for j, o in self.riders do
+				if j ~= i and hypot(o.s.x - r.s.x, o.s.z - r.s.z) < SHOVE.reach then
+					shove(self, i)
+					break
+				end
+			end
+		end
+	end
 	if self.t >= ENDS_MS then
 		-- Lo que va en camino cuenta, salvo lo que ya terminó en el piso.
 		for _, r in self.riders do
@@ -260,11 +344,11 @@ function Match.view(self: Match): any
 			stars += 2 ^ (i - 1)
 		end
 	end
-	return { t = round(self.t, 1), left = math.max(0, round(ENDS_MS - math.max(0, self.t), 1)), k = k, score = score, chain = chain, stars = stars, over = self.over }
+	return { t = round(self.t, 1), left = math.max(0, round(ENDS_MS - math.max(0, self.t), 1)), k = k, score = score, chain = chain, stars = stars, shove = self.shoved, powers = self.powers:view(), over = self.over }
 end
 function Match.mine(self: Match, seat: number): any
 	local r = self.riders[seat]
-	return { ack = r.q.ack, state = r.s }
+	return { ack = r.q.ack, state = r.s, power = self.powers.seats[seat].has }
 end
 
 function Match.results(self: Match): { any }

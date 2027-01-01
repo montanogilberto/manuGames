@@ -13,7 +13,8 @@ local LAPS = 3
 
 type Racer = { k: Rules.Kart, bot: boolean, q: Inputs.Queue, done: number?, lane: number, laneAt: number, useAt: number }
 type Trap = { id: number, x: number, z: number, from: number, since: number }
-type Top = { id: number, at: number, lat: number, from: number, life: number, x: number, z: number }
+type Top = { id: number, at: number, lat: number, from: number, life: number, x: number, z: number, pie: boolean }
+type Balloon = { id: number, x: number, z: number, from: number, left: number }
 
 local function round(v: number, k: number): number
 	return math.floor(v * k + 0.5) / k
@@ -28,6 +29,7 @@ Match.__index = Match
 export type Match = typeof(setmetatable({} :: {
 	map: string, nicks: { string }, laps: number, track: Rules.Track, random: () -> number, racers: { Racer },
 	boxAt: { number }, traps: { Trap }, tops: { Top }, t: number, id: number, closesAt: number, over: boolean,
+	balloons: { Balloon }, bolt: { number }?, swap: { number }?,
 }, Match))
 
 -- Las personas van primero en `nicks`; el resto es de la computadora.
@@ -44,6 +46,7 @@ function Match.new(nicks: { string }, people: number, map: string, random: (() -
 	return setmetatable({
 		map = map, nicks = nicks, laps = LAPS, track = track, random = dice, racers = racers, boxAt = table.create(#track.boxes, 0),
 		traps = {}, tops = {}, t = -Rules.COUNTDOWN_MS, id = 0, closesAt = LONGEST_MS, over = false,
+		balloons = {}, bolt = nil, swap = nil,
 	}, Match)
 end
 
@@ -80,35 +83,123 @@ local function pilot(self: Match, r: Racer): Rules.Input
 	local use = 0
 	if k.item == "" then
 		r.useAt = self.t + 1500 + random() * 4000
-	elseif self.t > r.useAt then
+	elseif self.t > r.useAt and not k.held then
 		use = 1
 	end
 	-- El ángulo crece hacia la izquierda.
 	return { math.clamp(-off * 2.6, -1, 1), if math.abs(off) > 0.7 and speed > 16 then 0 else 1, 0, use }
 end
 
+local function speedOf(k: Rules.Kart): number
+	return Rules.hypot(k.vx, k.vz)
+end
+-- Un escudo detiene un golpe y se rompe. A la súper velocidad nada la detiene.
+local function saved(k: Rules.Kart): boolean
+	if k.rush > 0 then
+		return true
+	end
+	local had = k.shield > 0
+	k.shield = 0
+	return had
+end
+local function hit(k: Rules.Kart)
+	if k.spin <= 0 and not saved(k) then
+		k.spin, k.boost, k.drift = 1.1, 0, 0
+	end
+end
+-- Quien va justo adelante y sigue en la carrera.
+local function ahead(self: Match, seat: number): number?
+	local run = self.racers[seat].k.run
+	local who: number?, best = nil, math.huge
+	for i, r in self.racers do
+		if i ~= seat and not r.done and r.k.run > run and r.k.run < best then
+			who, best = i, r.k.run
+		end
+	end
+	return who
+end
+-- El rayo frena a todos los que van adelante.
+local function strike(self: Match, seat: number): boolean
+	if not ahead(self, seat) then
+		return false
+	end
+	self.bolt = { (if self.bolt then self.bolt[1] else 0) + 1, seat }
+	local run = self.racers[seat].k.run
+	for _, r in self.racers do
+		if not r.done and r.k.run > run and not saved(r.k) then
+			r.k.slow, r.k.boost, r.k.drift = Rules.SLOWED, 0, 0
+		end
+	end
+	return true
+end
+-- Cambia de lugar con quien va justo adelante, si no lo para un escudo.
+local PLACE = { "x", "z", "a", "vx", "vz", "at", "run", "lat" }
+local function trade(self: Match, seat: number): boolean
+	local who = ahead(self, seat)
+	if not who then
+		return false
+	end
+	local me, other = self.racers[seat].k :: any, self.racers[who].k :: any
+	if saved(other) then
+		return true
+	end
+	for _, key in PLACE do
+		me[key], other[key] = other[key], me[key]
+	end
+	me.drift, other.drift = 0, 0
+	self.swap = { (if self.swap then self.swap[1] else 0) + 1, seat, who }
+	return true
+end
+-- El globo de agua cae donde va a estar el siguiente kart, o un poco adelante si no hay ninguno cerca.
+local function toss(self: Match, seat: number)
+	local k = self.racers[seat].k
+	local who = ahead(self, seat)
+	local prey = who and self.racers[who].k
+	local close = prey ~= nil and (prey.run - k.run) * Rules.GAP < 45
+	local from = if prey and close then prey else k
+	local s = Rules.spot(self.track, from.at + (speedOf(from) * Rules.FUSE + (if close then 0 else 14)) / Rules.GAP, from.lat)
+	self.id += 1
+	table.insert(self.balloons, { id = self.id, x = s.x, z = s.z, from = seat, left = Rules.FUSE })
+end
+local function explode(self: Match)
+	local balloons: { Balloon } = {}
+	for _, b in self.balloons do
+		b.left -= STEP
+		if b.left > 0 then
+			table.insert(balloons, b)
+			continue
+		end
+		for i, r in self.racers do
+			if i ~= b.from and Rules.hypot(r.k.x - b.x, r.k.z - b.z) < Rules.BLAST then
+				hit(r.k)
+			end
+		end
+	end
+	self.balloons = balloons
+end
+
 local function go(self: Match, seat: number, input: Rules.Input)
 	local r = self.racers[seat]
 	local k = r.k
 	local thrown = Rules.drive(k, input, self.track)
-	if thrown ~= "" then
+	if thrown == "aguacate" then
 		self.id += 1
-		if thrown == "aguacate" then
-			table.insert(self.traps, { id = self.id, x = k.x - math.sin(k.a) * 2.6, z = k.z - math.cos(k.a) * 2.6, from = seat, since = self.t })
-		else
-			table.insert(self.tops, { id = self.id, at = k.at + 2, lat = k.lat, from = seat, life = 5, x = k.x, z = k.z })
-		end
+		table.insert(self.traps, { id = self.id, x = k.x - math.sin(k.a) * 2.6, z = k.z - math.cos(k.a) * 2.6, from = seat, since = self.t })
+	elseif thrown == "trompo" or thrown == "pastel" then
+		local pie = thrown == "pastel"
+		self.id += 1
+		table.insert(self.tops, { id = self.id, at = k.at + 2, lat = k.lat, from = seat, life = if pie then 4 else 5, x = k.x, z = k.z, pie = pie })
+	elseif thrown == "globo" then
+		toss(self, seat)
+	elseif thrown == "rayo" and not strike(self, seat) or thrown == "cambio" and not trade(self, seat) then
+		-- Sin nadie adelante no se gasta.
+		k.item = thrown
 	end
 	if not r.done and k.run >= self.laps * self.track.n then
 		r.done = math.max(1, round(self.t, 1))
 		if not r.bot then
 			self.closesAt = math.min(self.closesAt, self.t + CLOSING_MS)
 		end
-	end
-end
-local function hit(k: Rules.Kart)
-	if k.spin <= 0 then
-		k.spin, k.boost, k.drift = 1.1, 0, 0
 	end
 end
 local function near(k: Rules.Kart, o: { x: number, z: number }): number
@@ -155,7 +246,14 @@ local function touch(self: Match)
 		for i, b in track.boxes do
 			if self.t >= self.boxAt[i] and near(r.k, b) <= 4.5 then
 				self.boxAt[i] = self.t + BOX_MS
-				r.k.item = Rules.ITEMS[math.floor(self.random() * #Rules.ITEMS) + 1]
+				local place = 0
+				for _, o in racers do
+					if o.k.run > r.k.run then
+						place += 1
+					end
+				end
+				local list = Rules.ITEMS[if place == 0 then "front" elseif place >= #racers / 2 then "back" else "middle"]
+				r.k.item = list[math.floor(self.random() * #list) + 1]
 				break
 			end
 		end
@@ -181,22 +279,23 @@ local function touch(self: Match)
 	self.traps = traps
 end
 
--- El trompo sigue la pista y va por el kart que tiene delante.
+-- El trompo sigue la pista y va por el kart que tiene delante. El pastel también: es más rápido y gira más.
 local function moveTops(self: Match)
 	local track = self.track
 	local tops: { Top } = {}
 	for _, top in self.tops do
-		top.at = (top.at + (50 * STEP) / 2) % track.n
+		top.at = (top.at + ((if top.pie then 66 else 50) * STEP) / Rules.GAP) % track.n
 		top.life -= STEP
-		local target: Rules.Kart?, best = nil, 25
+		local target: Rules.Kart?, best = nil, if top.pie then 60 else 25
 		for i, r in self.racers do
-			local ahead = (r.k.at - top.at) % track.n
-			if i ~= top.from and ahead < best then
-				target, best = r.k, ahead
+			local far = (r.k.at - top.at) % track.n
+			if i ~= top.from and far < best then
+				target, best = r.k, far
 			end
 		end
 		if target then
-			top.lat += math.clamp(target.lat - top.lat, -12 * STEP, 12 * STEP)
+			local turn = (if top.pie then 26 else 12) * STEP
+			top.lat += math.clamp(target.lat - top.lat, -turn, turn)
 		end
 		local s = Rules.spot(track, top.at, top.lat)
 		top.x, top.z = s.x, s.z
@@ -236,6 +335,7 @@ function Match.step(self: Match)
 	end
 	touch(self)
 	moveTops(self)
+	explode(self)
 	local people, all, arrived = false, true, true
 	for _, r in self.racers do
 		all = all and r.done ~= nil
@@ -271,12 +371,14 @@ end
 
 -- Lo que ven todos. Se arma una vez para todos los jugadores.
 function Match.view(self: Match): any
-	local k, traps, tops, boxes = {}, {}, {}, 0
+	local k, traps, tops, pies, balloons, boxes = {}, {}, {}, {}, {}, 0
 	for i, r in self.racers do
 		local o = r.k
 		k[i] = {
 			round(o.x, 100), round(o.z, 100), round(o.a, 1000), round(Rules.hypot(o.vx, o.vz), 10),
-			(if o.boost > 0 then 1 else 0) + (if o.spin > 0 then 2 else 0) + (if o.drift ~= 0 then 4 else 0) + (if r.done then 8 else 0), o.run,
+			(if o.boost > 0 then 1 else 0) + (if o.spin > 0 then 2 else 0) + (if o.drift ~= 0 then 4 else 0) + (if r.done then 8 else 0)
+				+ (if o.shield > 0 then 16 else 0) + (if o.slow > 0 then 32 else 0) + (if o.rush > 0 then 64 else 0),
+			o.run,
 		}
 	end
 	for i, at in self.boxAt do
@@ -287,10 +389,13 @@ function Match.view(self: Match): any
 	for i, o in self.traps do
 		traps[i] = { o.id, round(o.x, 100), round(o.z, 100) }
 	end
-	for i, o in self.tops do
-		tops[i] = { o.id, round(o.x, 100), round(o.z, 100) }
+	for _, o in self.tops do
+		table.insert(if o.pie then pies else tops, { o.id, round(o.x, 100), round(o.z, 100) })
 	end
-	return { t = round(self.t, 1), k = k, order = order(self), boxes = boxes, traps = traps, tops = tops, over = self.over }
+	for i, o in self.balloons do
+		balloons[i] = { o.id, round(o.x, 100), round(o.z, 100), o.from }
+	end
+	return { t = round(self.t, 1), k = k, order = order(self), boxes = boxes, traps = traps, tops = tops, pies = pies, balloons = balloons, bolt = self.bolt, swap = self.swap, over = self.over }
 end
 -- Lo de un solo jugador: el último paso que se usó y su kart exacto después de él.
 function Match.mine(self: Match, seat: number): any

@@ -18,7 +18,7 @@
       "$className": "ServerScriptService",
       "Game": {
         "$className": "Folder", "Main": { "$path": "core/server/Main.server.luau" }, "Inputs": { "$path": "core/server/Inputs.luau" },
-        "Saves": { "$path": "core/server/Saves.luau" }, "Match": { "$path": "skate/Match.luau" }
+        "Saves": { "$path": "core/server/Saves.luau" }, "Match": { "$path": "skate/Match.luau" }, "Powers": { "$path": "skate/Powers.luau" }
       }
     },
     "StarterPlayer": {
@@ -30,7 +30,8 @@
           "$className": "Folder", "Main": { "$path": "core/client/Main.client.luau" }, "Geo": { "$path": "core/client/Geo.luau" },
           "Stage": { "$path": "core/client/Stage.luau" }, "Hud": { "$path": "core/client/Hud.luau" }, "Controls": { "$path": "core/client/Controls.luau" },
           "Predict": { "$path": "core/client/Predict.luau" }, "Sounds": { "$path": "core/client/Sounds.luau" },
-          "Play": { "$path": "skate/client/Play.luau" }, "World": { "$path": "skate/client/World.luau" }, "Model": { "$path": "skate/client/Model.luau" }
+          "Play": { "$path": "skate/client/Play.luau" }, "World": { "$path": "skate/client/World.luau" }, "Model": { "$path": "skate/client/Model.luau" },
+          "PowerView": { "$path": "skate/client/PowerView.luau" }
         }
       }
     }

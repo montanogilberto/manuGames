@@ -20,7 +20,7 @@ export type Skater = {
 	x: number, z: number, y: number, a: number, v: number, vy: number, air: boolean, turned: number, trick: number,
 	back: number, rail: number, way: number, pipe: boolean, fall: number, held: number,
 	chain: number, times: number, hold: number, row: number, tricks: number, score: number, best: number, falls: number,
-	did: string, halves: number, seen: string, speed: number, turn: number, power: number,
+	did: string, halves: number, seen: string, fast: number, leap: number, speed: number, turn: number, power: number,
 }
 
 local function hump(x, z, w, d, h, sx, sz): Hump
@@ -90,13 +90,15 @@ Rules.GRAVITY = 14
 Rules.SPIN = 5.6
 Rules.CROOKED = 1.05
 local JUMP = 5.8
+-- Cuánto más salta con el súper salto.
+local LEAP = 1.55
 local STRAIGHTEN = 3.2
 
 -- `place` empieza en 0.
 function Rules.newSkater(place: number): Skater
 	return {
 		x = -20 + place * 8, z = 15.5, y = 0, a = math.pi, v = 0, vy = 0, air = false, turned = 0, trick = 0, back = 0, rail = 0, way = 1, pipe = false,
-		fall = 0, held = 0, chain = 0, times = 0, hold = 0, row = 0, tricks = 0, score = 0, best = 0, falls = 0, did = "", halves = 0, seen = "", speed = 1, turn = 1, power = 1,
+		fall = 0, held = 0, chain = 0, times = 0, hold = 0, row = 0, tricks = 0, score = 0, best = 0, falls = 0, did = "", halves = 0, seen = "", fast = 0, leap = 0, speed = 1, turn = 1, power = 1,
 	}
 end
 
@@ -141,6 +143,7 @@ local function drop(s: Skater)
 	s.rail, s.trick, s.turned, s.back = 0, 0, 0, 0
 	lose(s)
 end
+Rules.drop = drop
 -- Las medias vueltas del salto cuentan, y el cuerpo termina viendo hacia adelante o hacia atrás.
 local function straighten(s: Skater): boolean
 	local halves = round(s.turned / math.pi)
@@ -175,6 +178,9 @@ function Rules.skate(s: Skater, input: Input, park: Park)
 	local pressed = jump == 1 and s.held % 2 == 0
 	local kick = flip == 1 and s.held < 2
 	s.held = jump + flip * 2
+	s.fast = math.max(0, s.fast - STEP)
+	s.leap = math.max(0, s.leap - STEP)
+	local spring = JUMP * s.power * (if s.leap > 0 then LEAP else 1)
 	if s.fall > 0 then
 		s.fall = math.max(0, s.fall - STEP)
 		s.y = ground(park, s.x, s.z)
@@ -193,15 +199,15 @@ function Rules.skate(s: Skater, input: Input, park: Park)
 		s.y = r.h
 		if pressed or go < 0 or go > long then
 			s.rail = 0
-			leave(s, if pressed then JUMP * s.power else 1.2)
+			leave(s, if pressed then spring else 1.2)
 		end
 		return
 	end
 
 	if not s.air then
-		local max = 11.5 * s.speed
+		local max = 11.5 * s.speed * (if s.fast > 0 then 1.4 else 1)
 		if push > 0 and s.v < max then
-			s.v += 8.5 * (1 - (s.v / max) * 0.6) * STEP
+			s.v += (if s.fast > 0 then 18 else 8.5) * (1 - (s.v / max) * 0.6) * STEP
 		else
 			s.v *= 1 - 0.16 * STEP
 		end
@@ -239,7 +245,7 @@ function Rules.skate(s: Skater, input: Input, park: Park)
 		local y = ground(park, s.x, s.z)
 		local climb = (y - s.y) / STEP
 		if pressed then
-			leave(s, within(climb, 5) * 0.6 * (if climb > 0 then 1 else 0) + JUMP * s.power)
+			leave(s, within(climb, 5) * 0.6 * (if climb > 0 then 1 else 0) + spring)
 		elseif s.vy > 2.2 and climb < s.vy - Rules.GRAVITY * STEP then
 			-- El piso se aleja más rápido de lo que caería: una loma también es rampa.
 			leave(s, math.min(6.5, s.vy))

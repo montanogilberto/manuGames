@@ -5,6 +5,7 @@ local Controls = require(script.Parent.Controls)
 local Geo = require(script.Parent.Geo)
 local Hud = require(script.Parent.Hud)
 local Model = require(script.Parent.Model)
+local PowerView = require(script.Parent.PowerView)
 local Predict = require(script.Parent.Predict)
 local Sounds = require(script.Parent.Sounds)
 local Stage = require(script.Parent.Stage)
@@ -12,7 +13,7 @@ local World = require(script.Parent.World)
 
 local Play = {}
 Play.__index = Play
-Play.HELP = if Controls.TOUCH then "Salta y gira en el aire · Cae derecho · Sube a los tubos y junta estrellas" else "Flechas o WASD · Espacio: saltar · En el aire: gira con las flechas, E voltea la tabla · Cae derecho"
+Play.HELP = if Controls.TOUCH then "Salta y gira en el aire · Cae derecho · Junta cápsulas y usa su poder" else "Flechas o WASD · Espacio: saltar · En el aire: gira con las flechas, E voltea la tabla · F: poder · Q: empujar"
 
 -- Hasta dónde llega la cámara: la terraza.
 local DECK_X, DECK_Z = 38, 27
@@ -28,7 +29,7 @@ local function points(v: number): string
 	return text
 end
 
-function Play.new(world: any, map: string, seat: number, nicks: { string }, send: (number, { { number } }) -> ()): any
+function Play.new(world: any, map: string, seat: number, nicks: { string }, send: (any, { { number } }) -> ()): any
 	local park = Rules.PARKS[map]
 	local folder = Instance.new("Folder")
 	folder.Name = "Patinetas"
@@ -61,13 +62,20 @@ function Play.new(world: any, map: string, seat: number, nicks: { string }, send
 	Hud.outline(line, 3)
 	local hold = Hud.frame(hud, C, { 0.5, 0.69, 0, 70 }, 0, 6, Hud.GOLD, 0, 3)
 	if seat > 0 then
-		Controls.show({ space = "Saltar", use = "Tabla", down = "Freno" })
+		Controls.show({ space = "Saltar", use = "Tabla", down = "Freno", power = "Poder", attack = "Empuja" })
 	end
+	-- Con teclado, el poder que se guarda y su tecla salen abajo del marcador de todos.
+	local slot = Hud.frame(hud, TR, { 1, 0, -20, 40 + #nicks * 28 }, 130, 112)
+	slot.Visible = seat > 0 and not Controls.TOUCH
+	local icon = Hud.text(slot, T, { 0.5, 0, 0, 6 }, 120, 60, "", 48)
+	local what = Hud.text(slot, T, { 0.5, 0, 0, 66 }, 126, 20, "", 15)
+	local key = Hud.text(slot, T, { 0.5, 0, 0, 86 }, 126, 18, "", 13)
 
 	local self: any = setmetatable({
 		world = world, park = park, seat = seat, nicks = nicks, folder = folder, models = models, hud = hud, send = send, view = nil, over = false,
 		line = Predict.line(), steer = 0, shake = 0, tricks = {}, ended = nil, count = nil, pushing = false, eased = nil, heading = nil,
-		ui = { score = score, place = place, time = time, rows = rows, big = big, combo = combo, line = line, hold = hold },
+		power = PowerView.new(folder, #nicks), cry = Hud.cry(hud), held = {}, at = {}, has = "",
+		ui = { score = score, place = place, time = time, rows = rows, big = big, combo = combo, line = line, hold = hold, icon = icon, what = what, key = key },
 	}, Play)
 	self.mine = Predict.mine({ "x", "y", "z" }, 8, function(state: any, input)
 		Rules.skate(state, input, park)
@@ -114,11 +122,55 @@ local function notice(self: any, old: any, s: any)
 	end
 end
 
+-- Lo que se guarda para usarlo.
+local function keep(self: any, kind: string)
+	local ui, p = self.ui, PowerView.POWERS[kind]
+	if p and self.has == "" then
+		Sounds.play("ping", 1.6, 0.4)
+	end
+	self.has = kind
+	ui.icon.Text = if p then p.icon else ""
+	ui.what.Text = if p then p.name else "Sin poder"
+	ui.key.Text = if p then "Tecla F" else "Junta una cápsula"
+	Controls.say("power", if p then p.icon else "Poder", p ~= nil)
+end
+-- Empujones y poderes desde la noticia anterior: sonidos y avisos.
+local function news(self: any, old: any, view: any)
+	local seat = self.seat
+	local push, last = view.shove, view.powers.last
+	if last and (not old.powers.last or old.powers.last.n ~= last.n) then
+		Sounds.play("ping", if last.kind == "hielo" then 2.2 else 0.8, if last.who == seat then 0.45 else 0.15)
+		if last.who == seat then
+			self.cry(PowerView.POWERS[last.kind].shout)
+		end
+	end
+	if seat > 0 and bit32.btest(view.powers.on[seat], 4) and not bit32.btest(old.powers.on[seat], 4) then
+		self.cry("¡Te congelaron!")
+	end
+	if push and (not old.shove or old.shove[1] ~= push[1]) then
+		local _, who, whom = table.unpack(push)
+		local k = view.k[who]
+		Geo.burst(self.folder, k[1] + math.sin(k[4]), k[2] + 1, k[3] + math.cos(k[4]), Color3.fromHex("ffe14d"), 20)
+		if who == seat or whom == seat then
+			Sounds.play("land", if whom > 0 then 0.6 else 1.6, 0.5)
+		end
+		if whom > 0 and who == seat then
+			self.cry("¡Empujón! +100")
+		elseif whom > 0 and whom == seat then
+			self.cry("¡Te empujaron!")
+		end
+	end
+end
+
 function Play.receive(self: any, view: any, mine: any)
 	self.line:push(view)
 	self.world.stars(view.stars)
+	if self.view then
+		news(self, self.view, view)
+	end
 	if mine then
 		self.mine:receive(mine.ack, mine.state)
+		keep(self, mine.power)
 		-- Las estrellas las da el servidor.
 		if self.view then
 			for i, star in self.park.stars do
@@ -185,6 +237,14 @@ function Play.frame(self: any, dt: number)
 	local mine = self.mine
 	if mine.now and not self.over and self.line:now() >= 0 then
 		local c = Controls.read()
+		-- Estos dos los decide el servidor, así que van aparte de los pasos.
+		for _, name in { "power", "attack" } do
+			local on = (c :: any)[name]
+			if on and not self.held[name] then
+				self.send(name, {})
+			end
+			self.held[name] = on
+		end
 		mine:advance(dt, function()
 			-- Las teclas son todo o nada; la patineta gira poco a poco.
 			self.steer += math.clamp(c.side - self.steer, -0.14, 0.14)
@@ -222,10 +282,16 @@ function Play.frame(self: any, dt: number)
 		end
 		local how = { steer = steer, speed = fast, air = bit32.btest(marks, 1), fall = bit32.btest(marks, 2), rail = bit32.btest(marks, 4), push = bit32.btest(marks, 8), part = part, times = times, joy = b.over and b.score[i] == top }
 		m:pose(self.park, px, py, pz, yaw, how, dt)
+		self.at[i] = Vector3.new(px, py, pz)
 		if i == me then
 			x, y, z, way, speed, air = px, py, pz, pway, fast, how.air
 		end
 	end
+
+	self.power:frame(b.powers, self.at, dt, function(px: number, pz: number): number
+		return Rules.ground(self.park, px, pz)
+	end)
+	self.cry(nil, dt)
 
 	-- El combo.
 	local ui = self.ui

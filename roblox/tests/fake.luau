@@ -63,6 +63,7 @@ roblox.implementMethod("Instance", "WaitForChild", function(o, name)
 	return assert(o:FindFirstChild(name), `falta {name}`)
 end)
 roblox.implementMethod("Sound", "Play", function() end)
+roblox.implementMethod("ParticleEmitter", "Emit", function() end)
 
 roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, cfs)
 	assert(#parts == #cfs, "faltan posiciones")
