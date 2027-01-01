@@ -1,5 +1,7 @@
+import type { EffectId } from '../../shared/arcade/effects.ts';
 import { COUNTDOWN_MS, mod, SEND_EVERY, settle, spot, STEP, TRACK_NAMES, trackOf, turnTo, type Track } from '../../shared/arcade/kart.ts';
 import { COAST, gridRide, ride, RIDERS, SPECS, type Machine, type Ride, type RideInput, type RideView, type Spec } from '../../shared/arcade/ride.ts';
+import { BLOW, REST } from './perks.ts';
 import type { Kind, Match, Outcome } from './rooms.ts';
 
 const STEP_MS = STEP * 1000;
@@ -42,6 +44,7 @@ export class RideRace implements Match {
   private readonly bend: number[];
   private t = -COUNTDOWN_MS;
   private closesAt = LONGEST_MS;
+  private readonly skins: (readonly EffectId[])[] = [];
   private over = false;
   constructor(machine: Machine, nicks: string[], people: number, track: string, laps: number, skill = 0.5, random: () => number = Math.random) {
     this.machine = machine; this.spec = SPECS[machine]; this.nicks = nicks; this.track = trackOf(track); this.laps = laps; this.random = random;
@@ -57,6 +60,7 @@ export class RideRace implements Match {
     });
   }
 
+  gift(seat: number, skins: readonly EffectId[]): void { this.skins[seat] = skins; if (skins.includes('fenix')) this.racers[seat]!.k.energy = 1; }
   act(seat: number, { n, i }: Record<string, unknown>): void {
     const r = this.racers[seat];
     if (!r || r.bot || r.done !== null || !Number.isSafeInteger(n) || !Array.isArray(i) || i.length > QUEUE) return;
@@ -130,6 +134,9 @@ export class RideRace implements Match {
     const { k } = r;
     const { flips } = k;
     ride(k, input, this.track, this.spec);
+    const skins = this.skins[this.racers.indexOf(r)];
+    if (skins?.includes('fenix') && !k.fast) k.energy = Math.min(1, k.energy + REST * STEP);
+    if (skins?.includes('fantasma')) k.fall = Math.min(k.fall, BLOW);
     if (!k.air) r.mind.goal = 0;
     if (r.done !== null) return;
     // What the computer does for someone who is away does not count for them.

@@ -31,6 +31,14 @@ export function put(grid: Grid, piece: number, x: number, y: number): { grid: Gr
   for (const i of cleared) next[i] = 0;
   return { grid: next, lines: rows.length + columns.length, cleared };
 }
+/** Lines that fill the power. Then it can be a bomb, or three new pieces. */
+export const POWER = 5;
+/** The squares that a bomb takes: 3×3 around one. */
+export const blastAt = (x: number, y: number): number[] => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].flatMap((dx) => (x + dx >= 0 && y + dy >= 0 && x + dx < SIDE && y + dy < SIDE ? [(y + dy) * SIDE + x + dx] : [])));
+export function blast(grid: Grid, x: number, y: number): { grid: Grid; broken: number[] } {
+  const broken = blastAt(x, y).filter((i) => grid[i]);
+  return { grid: grid.map((c, i) => (broken.includes(i) ? 0 : c)), broken };
+}
 export const levelOf = (lines: number): number => 1 + Math.floor(lines / PER_LEVEL);
 /** Several lines at once are worth much more, and so is every level. */
 export const pointsFor = (piece: number, lines: number, level: number): number => PIECES[piece]!.length + lines * lines * 10 * level;
@@ -38,8 +46,8 @@ export const pointsFor = (piece: number, lines: number, level: number): number =
 export interface BloquesView {
   me: number; leftMs: number;
   /** Seconds before it starts. */ inMs: number;
-  /** null for who only watches. */ mine: { grid: Grid; hand: (number | null)[]; /** Grows with every piece, so the page knows what the server has seen. */ moves: number; /** Times it ran out of space. */ falls: number } | null;
+  /** null for who only watches. */ mine: { grid: Grid; hand: (number | null)[]; /** Grows with every piece, so the page knows what the server has seen. */ moves: number; /** Times it ran out of space. */ falls: number; /** Lines toward the power, up to POWER. */ power: number } | null;
   all: { nick: string; score: number; lines: number; grid: Grid }[];
   over: boolean;
 }
-export type BloquesAct = { slot: number; x: number; y: number };
+export type BloquesAct = { slot: number; x: number; y: number } | { power: 'bomba'; x: number; y: number } | { power: 'cambio' };

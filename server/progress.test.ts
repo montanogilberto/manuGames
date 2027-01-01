@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { test } from 'node:test';
+import { EFFECT_IDS, EFFECTS } from '../shared/arcade/effects.ts';
 import { advance, campaignDone, CAMPAIGN_COINS, dayOf, eventOf, EVENTS, goalsOf, isLook, levelOf, LOOKS, LOOPS, newProgress, ownsLook, reached, STAGE_COINS, stageOf, TOP_LEVEL, type Played } from '../shared/arcade/progress.ts';
 import { optionsOf, SETTINGS, type ArcadeId, type FromArcade } from '../shared/arcade/protocol.ts';
 import { KINDS } from './arcade/kinds.ts';
 import { Rooms, type Kind } from './arcade/rooms.ts';
+import { SKINS } from '../shared/skins.ts';
 import { Coins } from './coins.ts';
 import { Presence } from './presence.ts';
 
@@ -93,6 +96,44 @@ test('looks: won ones are free, sold ones cost GMUs, and the server has the last
   assert.ok(!isLook('constructor'));
 });
 
+test('effects: bought once, one on for each power, seen by the room, and the server has the last word', () => {
+  const coins = new Coins(SECRET);
+  let { wallet } = open(coins);
+  const refused = (error: string) => (e: Error) => (e as Error & { code: string }).code === error;
+  assert.throws(() => coins.effect(wallet, 'dragon', true), refused('NOT_ENOUGH'));
+  for (const bad of ['toString', '', null, ['dragon']]) assert.throws(() => coins.effect(wallet, bad, true), refused('BAD_REQUEST'));
+  assert.throws(() => coins.effect(wallet, 'dragon', 'yes'), refused('BAD_REQUEST'));
+  assert.deepEqual(coins.effect(wallet, 'dragon', false).effects, [], 'taking off gives nothing');
+  wallet = coins.claim(wallet, coins.prize(EFFECTS.dragon.price + EFFECTS.estelar.price + EFFECTS.rana.price)).wallet;
+  for (const id of ['dragon', 'rana', 'estelar']) wallet = coins.effect(wallet, id, true).wallet;
+  let purse = coins.effect(wallet, 'estelar', true);
+  assert.deepEqual([purse.coins, purse.effects, purse.using], [0, ['dragon', 'rana', 'estelar'], ['rana', 'estelar']], 'not paid twice, and one shot at a time');
+  assert.deepEqual(coins.card(purse.wallet, 'basketgmo')!.effects, ['rana', 'estelar']);
+  assert.deepEqual(coins.card(purse.wallet, 'golgmo')!.effects, ['estelar'], 'only those of that game');
+  purse = coins.effect(purse.wallet, 'rana', false);
+  assert.deepEqual([purse.effects.length, purse.using], [3, ['estelar']], 'it is still theirs');
+  assert.equal(coins.effect(purse.wallet, 'dragon', true).coins, 0);
+
+  const got: FromArcade[] = [];
+  const rooms = new Rooms(KINDS, new Presence(), Date.now, coins);
+  const wire = { send: (m: FromArcade) => { got.push(m); } };
+  rooms.handle(wire, { t: 'create', game: 'golgmo' });
+  rooms.handle(wire, { t: 'card', wallet: purse.wallet });
+  rooms.handle(wire, { t: 'start' });
+  const { effects } = got.findLast((m) => m.t === 'room')!;
+  assert.deepEqual([effects[0], effects[1]], [['estelar'], []]);
+});
+
+test('a wallet from before the effects still works', () => {
+  const coins = new Coins(SECRET);
+  const { id, coins: have, owned, games } = JSON.parse(Buffer.from(open(coins).wallet.split('.')[0]!, 'base64url').toString()) as Record<string, unknown>;
+  const body = Buffer.from(JSON.stringify({ id, coins: have, owned, games })).toString('base64url');
+  const again = coins.open(`${body}.${createHmac('sha256', SECRET).update(body).digest('base64url')}`);
+  assert.ok(again.on);
+  assert.deepEqual([again.effects, again.using], [[], []]);
+  assert.equal(JSON.parse(Buffer.from(again.wallet.split('.')[0]!, 'base64url').toString()).id, id);
+});
+
 test('a full wallet fits in a message', () => {
   const coins = new Coins(SECRET);
   let { wallet } = open(coins);
@@ -101,7 +142,9 @@ test('a full wallet fits in a message', () => {
     for (const look of ['neon', 'galaxia']) wallet = coins.look(wallet, game, look).wallet;
     for (let i = 0; i < 5; i++) wallet = coins.claim(wallet, coins.prize(30, played({ game, score: 999, won: true, stage: i }))).wallet;
   }
-  assert.ok(wallet.length < 3200, `${wallet.length}`);
+  for (const id of EFFECT_IDS) wallet = coins.effect(wallet, id, true).wallet;
+  for (const id of Object.keys(SKINS)) wallet = coins.buy(wallet, id).wallet;
+  assert.ok(wallet.length < 3800, `${wallet.length}`);
 });
 
 test('a stage is played with its own options and skill, and only when it is open', () => {

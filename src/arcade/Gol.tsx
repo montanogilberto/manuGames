@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { BALL_R, FIELD, SEND_EVERY, STEP, TALL, type GolAct, type GolView } from '../../shared/arcade/gol.ts';
+import { BALL_R, FIELD, inPuddle, PUDDLES, SEND_EVERY, STEP, TALL, type GolAct, type GolView } from '../../shared/arcade/gol.ts';
+import { optionsOf } from '../../shared/arcade/protocol.ts';
+import { stageOf } from '../../shared/arcade/progress.ts';
+import type { Power } from '../../shared/arcade/powers.ts';
 import { ballView } from './ballView.ts';
 import { Spring } from './gfx/limbs.ts';
 import { createSpace } from './gfx/space.ts';
+import { putGlow } from './looks.ts';
 import { net } from './net.ts';
 import { footballer, type Footballer } from './footballer.ts';
+import { powerNews, powerView } from './powerView.ts';
+import { PowerPads } from './PowerPads.tsx';
 import { CALM, createStage, label, mix, mixAngle, NoGraphics, Timeline, watchKeys, type Stage } from './scene.ts';
 import { sound } from './sound.ts';
-import { ballMesh, ballShade, FLOOD, SETTING, stadium } from './stadium.ts';
+import { ballMesh, ballShade, FLOOD, settingFor, stadium } from './stadium.ts';
 import { Hold, Stick, TOUCH } from './touch.tsx';
 import { Veil, type Show } from './Veil.tsx';
 
@@ -18,11 +24,11 @@ const SKIN = [0x8d5a3b, 0xc68a5e, 0xe0ac84, 0xa56c47];
 /** The stick is sent this often, and at once when a button is pressed. */
 const SEND_MS = 50;
 
-interface Hud { score: [number, number]; time: string; hurry: boolean; big: string; note: string }
+interface Hud { score: [number, number]; time: string; hurry: boolean; big: string; note: string; cry: string; power: Power | '' | null }
 
 export default function Gol() {
   const host = useRef<HTMLDivElement>(null);
-  const input = useRef({ x: 0, z: 0, shoot: false, pass: false });
+  const input = useRef({ x: 0, z: 0, shoot: false, pass: false, power: false, attack: false });
   const [hud, setHud] = useState<Hud | null>(null);
   const [playing, setPlaying] = useState(false);
   const [show, setShow] = useState<Show>('loading');
@@ -30,17 +36,24 @@ export default function Gol() {
   const [again, setAgain] = useState(0);
 
   useEffect(() => {
+    const { room } = net.get();
+    const rain = room ? optionsOf('golgmo', room.stage === null ? room.options : stageOf('golgmo', room.stage).options).weather === 'lluvia' : false;
     let stage: Stage;
-    try { stage = createStage(host.current!, SETTING); } catch (e) { if (e instanceof NoGraphics) { setShow('none'); return; } throw e; }
+    try { stage = createStage(host.current!, settingFor(rain)); } catch (e) { if (e instanceof NoGraphics) { setShow('none'); return; } throw e; }
     stage.lost(() => { setShow('loading'); setAgain((v) => v + 1); });
     const { scene, camera, sun, sparks } = stage;
     sun.color.set(FLOOD.color); sun.intensity = FLOOD.power; sun.position.copy(FLOOD.from);
-    const place = stadium(stage);
+    const place = stadium(stage, rain);
+    /** Water that jumps, in meters per second. */
+    const splash = (x: number, z: number, power: number, many: number) => sparks.puff({ kind: 'spark', at: [x, 0.08, z], go: [0, 1.2 + power * 0.28, 0], spread: 0.5 + power * 0.16, life: 0.45, size: 0.075, color: '#b9d6ee', power: 0.9, weight: 12 }, many);
+    let drops = 0;
     scene.add(place.g);
     const ball = ballMesh(BALL_R);
     const shade = ballShade();
     scene.add(ball, shade);
     const roll = ballView(ball);
+    let extras: ReturnType<typeof powerView> | null = null;
+    let cry = { text: '', until: 0 };
     const space = createSpace('stadium');
     /** The "uuuh" of the people when it was close, from 0 to 1. */
     let chance = 0;
@@ -50,6 +63,13 @@ export default function Gol() {
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.05, 40), glow);
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; ring.visible = false; ring.renderOrder = 3;
     scene.add(ring);
+    // Around the ring: how far the shot is loaded. It fills as the button stays down.
+    const meterGlow = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+    const meter = new THREE.Mesh(new THREE.RingGeometry(1.14, 1.42, 48), meterGlow);
+    meter.rotation.x = -Math.PI / 2; meter.position.y = 0.035; meter.visible = false; meter.renderOrder = 3;
+    scene.add(meter);
+    /** How far each one has the ball in its hands, or the leg back. */
+    const [carry, load] = [[] as number[], [] as number[]];
 
     /** Paper from the stands, and light over the goal. */
     const celebrate = (v: GolView) => {
@@ -93,10 +113,12 @@ export default function Gol() {
         men = v.p.map((_, i) => {
           const keeper = i >= v.nicks.length;
           const man = footballer(keeper ? KEEPERS[v.team[i]!]! : SHIRTS[v.team[i]!]!, SKIN[i % SKIN.length]!, keeper, i);
+          if (!keeper) putGlow(man.g, i, 4, 1.1);
           if (!keeper && i !== v.me) { const l = label(v.nicks[i]!); l.position.y = 2.75; man.g.add(l); }
           scene.add(man.g);
           return man;
         });
+        if (v.powers) extras = powerView(stage, v.nicks.length);
         setPlaying(v.me >= 0);
       }
       if (before) {
@@ -114,6 +136,16 @@ export default function Gol() {
           sparks.puff({ kind: 'smoke', at: [bx, 0.2, bz], go: [0, 0.6, 0], spread: 0.7, life: 0.6, size: 0.4, grow: 2.5, color: '#b7ab86', alpha: 0.3, drag: 1.5 }, 4);
         }
         blow(before, v, v.kicks === before.kicks && v.own < 0 && before.own < 0);
+        const news = powerNews(before.powers, v.powers, v.me);
+        if (news) cry = { text: news, until: performance.now() + 1300 };
+        for (const [i, act] of v.act.entries()) if (act === 1 && before.act[i] !== 1) {
+          const [px, pz] = v.p[i]!;
+          men[i]?.lunge(); space.hit('grass', px, 0, pz, 1, { near: 22 }); sparks.puff({ kind: 'smoke', at: [px, 0.15, pz], go: [0, 0.8, 0], spread: 1.2, life: 0.8, size: 0.5, grow: 3, color: '#b7ab86', alpha: 0.35, drag: 1.5 }, 7); sound.tone(520, 180, 0.22, 'triangle', i === v.me ? 0.14 : 0.05);
+          sparks.puff({ kind: 'paper', at: [px, 0.15, pz], go: [0, 3, 0], spread: 2.4, life: 0.7, size: 0.09, color: '#4f8a35', weight: 9 }, 18);
+        } else if (act === 2 && before.act[i] !== 2) { const [px, pz] = v.p[i]!; men[i]?.fall(); const shot = v.powers?.last?.[2] === 'canon' && v.own < 0; sparks.puff({ kind: 'spark', at: [px, 1.9, pz], go: [0, 1.5, 0], spread: 1.6, life: 0.8, size: 0.13, color: '#ffe14d', power: 6 }, 9); if (i === v.me) cry = { text: shot ? '¡Te tumbó el súper tiro!' : '¡Te barrieron!', until: performance.now() + 900 }; else if (v.own === v.me) cry = { text: '¡Barridota!', until: performance.now() + 900 }; }
+        for (const [i, act] of v.act.entries()) if ((act === 3 || act === 4) && before.act[i] !== act) { const [px, pz] = v.p[i]!; men[i]?.dive(act === 3 ? -1 : 1); space.hit('grass', px, 0, pz, 0.8, { near: 22 }); sparks.puff({ kind: 'paper', at: [px, 0.15, pz], go: [0, 2.4, 0], spread: 2, life: 0.6, size: 0.08, color: '#4f8a35', weight: 9 }, 12); }
+        if (v.guided >= 0 && before.guided < 0) { sound.tune([784, 1175, 1568], 0.05); if (v.guided === v.me) cry = { text: '¡Súper pase para ti!', until: performance.now() + 1200 }; }
+        if (v.phase === 'play') for (const [i, act] of v.act.entries()) if (act === 5 && before.act[i] !== 5 && Math.hypot(before.ball[0] - v.ball[0], before.ball[1] - v.ball[1]) > 0.2) { space.hit('rubber', v.ball[0], 1, v.ball[1], 0.7, { near: 24 }); chance = 1; }
         // Somebody took it from a rival.
         if (v.own >= 0 && before.own >= 0 && v.team[v.own] !== v.team[before.own]) { men[v.own]?.lunge(); const [px, pz] = v.p[before.own]!; space.hit('grass', px, 0, pz, 0.7, { near: 18 }); }
         if (v.phase === 'goal' && before.phase !== 'goal') celebrate(v);
@@ -124,6 +156,7 @@ export default function Gol() {
       const s = v.leftMs / 1000;
       const mine = v.me >= 0 ? v.team[v.me]! : null;
       const next: Hud = {
+        cry: performance.now() < cry.until ? cry.text : '', power: v.powers ? v.powers.mine : null,
         score: v.score, time: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, hurry: s <= 15,
         big: v.phase === 'goal' ? '¡GOOOL!' : v.phase === 'ready' ? '¡Prepárense!' : '',
         note: v.phase === 'goal' && v.scorer >= 0 ? (v.scorer === v.me ? '¡Fue tuyo!' : v.nicks[v.scorer]!) : v.golden ? 'Gol de oro: el que anote gana' : mine === null ? 'Estás mirando esta partida' : `Eres del equipo ${mine === 0 ? 'verde. Atacas a la derecha →' : 'rojo. ← Atacas a la izquierda'}`,
@@ -135,7 +168,8 @@ export default function Gol() {
     const keys = watchKeys();
     let sent = '';
     let sentAt = 0;
-    const held = { shoot: false, pass: false };
+    let holding: 0 | 1 | 2 = 0;
+    const held = { shoot: false, pass: false, power: false, attack: false };
     const talk = (now: number) => {
       const { me } = time.last ?? { me: -1 };
       if (me < 0) return;
@@ -144,11 +178,17 @@ export default function Gol() {
       const kz = (keys.any('ArrowDown', 'KeyS') ? 1 : 0) - (keys.any('ArrowUp', 'KeyW') ? 1 : 0);
       const shoot = keys.any('Space', 'KeyX') || stick.shoot;
       const pass = keys.any('KeyE', 'KeyC', 'ShiftLeft', 'ShiftRight') || stick.pass;
-      const a: GolAct = { x: Math.round((kx || stick.x) * 50) / 50, z: Math.round((kz || stick.z) * 50) / 50, ...(shoot && !held.shoot && { shoot: true }), ...(pass && !held.pass && { pass: true }) };
-      const press = a.shoot || a.pass;
+      const power = keys.any('KeyF') || stick.power;
+      const attack = keys.any('KeyQ') || stick.attack;
+      const was = holding;
+      // The button that went down last is the one that loads.
+      holding = shoot && !held.shoot ? 1 : pass && !held.pass ? 2 : (holding === 1 && !shoot) || (holding === 2 && !pass) ? 0 : holding;
+      const a: GolAct = { ...(power && !held.power && { power: true }), ...(attack && !held.attack && { attack: true }), x: Math.round((kx || stick.x) * 50) / 50, z: Math.round((kz || stick.z) * 50) / 50, ...(shoot && !held.shoot && { shoot: true }), ...(pass && !held.pass && { pass: true }), ...(holding && { hold: holding }) };
+      // Letting go shoots, so it does not wait either.
+      const press = a.shoot || a.pass || a.power || a.attack || (was !== 0 && holding === 0);
       const text = JSON.stringify(a);
       if (text !== sent && (press || now - sentAt >= SEND_MS) && net.act(a)) { sent = press ? '' : text; sentAt = now; }
-      held.shoot = shoot; held.pass = pass;
+      held.shoot = shoot; held.pass = pass; held.power = power; held.attack = attack;
     };
 
     const eye = new THREE.Vector3(0, 17, 25);
@@ -179,17 +219,19 @@ export default function Gol() {
         const away = Math.hypot(b.ball[0] - q[0], b.ball[1] - q[1]);
         const scored = b.phase === 'goal' && b.scorer >= 0 ? b.team[b.scorer] : -1;
         const still = jump || b.phase === 'ready' ? 0 : 1 / sent;
-        man.move({ vx: (q[0] - p[0]) * still, vz: (q[1] - p[1]) * still, lookX: ball.position.x, lookZ: ball.position.z, speed: v, cheer: scored === b.team[i] && !keeper, sad: scored >= 0 && scored !== b.team[i], guard: keeper && b.phase === 'play' ? THREE.MathUtils.smoothstep(16 - away, 0, 9) * (1 - Math.min(1, v / 6) * 0.6) : 0, now, dt });
+        man.move({ vx: (q[0] - p[0]) * still, vz: (q[1] - p[1]) * still, lookX: ball.position.x, lookZ: ball.position.z, carry: (carry[i] = mix(carry[i] ?? 0, b.act[i] === 5 ? 1 : 0, Math.min(1, dt * 12))), load: (load[i] = mix(load[i] ?? 0, i === b.me && b.own === i ? b.charge : 0, Math.min(1, dt * 14))), speed: v, cheer: scored === b.team[i] && !keeper, sad: scored >= 0 && scored !== b.team[i], guard: keeper && b.phase === 'play' ? THREE.MathUtils.smoothstep(16 - away, 0, 9) * (1 - Math.min(1, v / 6) * 0.6) : 0, now, dt });
         place.shadows.add(man.g.position.x, 0, man.g.position.z, 1.75, 0.34);
         // Each step leaves its print, and running takes up some grass.
         const { landed, feet } = man.steps;
         if (landed >= 0 && v > 0.6) {
           const { x, z } = feet[landed as 0 | 1];
           place.prints.put(x, 0, z, man.g.rotation.y, 0.17, 0.4, 0.14 + Math.min(0.16, v * 0.02), 0x0d1a06);
+          if (rain) { const pool = inPuddle(x, z); if (pool || v > 5) splash(x, z, pool ? v : v * 0.35, pool ? 9 : 2); if (pool && i === b.me) space.hit('snow', x, 0, z, 0.5, { near: 14 }); }
           if (i === b.me && v > 3) space.hit('grass', x, 0, z, 0.12 + v * 0.012, { near: 14 });
         }
         if (landed >= 0 && v > 6 && Math.random() < 0.6) sparks.puff({ kind: 'paper', at: [feet[landed as 0 | 1].x, 0.06, feet[landed as 0 | 1].z], go: [0, 1.7, 0], spread: 0.9, life: 0.45, size: 0.055, color: '#4f8a35', weight: 8 }, 2);
       }
+      extras?.frame(b.powers, (i) => men[i]?.g.position, now, dt);
       place.shadows.add(ball.position.x, ball.position.y - BALL_R, ball.position.z, BALL_R * 2, BALL_R * 0.95);
       place.shadows.end(); place.prints.flush();
       // Two bodies that meet push each other, once.
@@ -212,14 +254,24 @@ export default function Gol() {
       shade.position.x = ball.position.x; shade.position.z = ball.position.z;
       shade.scale.setScalar(1 + Math.max(0, ball.position.y - BALL_R) * 0.35);
       const quick = jump ? 0 : old.distanceTo(ball.position) / Math.max(dt, 0.001);
-      // A strong shot leaves a trail.
-      if (quick > 15 && b.phase === 'play') sparks.puff({ kind: 'spark', at: ball.position.toArray(), life: 0.28, size: 0.3, color: '#cfe8ff', power: 1.6, spread: 0.4 }, 2);
+      if (rain) {
+        // The ball lifts water from the grass, and the drops jump where they fall.
+        if (ball.position.y < BALL_R + 0.1 && quick > 5 && !jump) splash(ball.position.x, ball.position.z, quick * (inPuddle(ball.position.x, ball.position.z) ? 0.5 : 0.16), inPuddle(ball.position.x, ball.position.z) ? 6 : 1);
+        drops += dt * 70 * stage.quality.detail;
+        for (; drops >= 1; drops--) { const [px, pz, r] = PUDDLES[Math.floor(Math.random() * PUDDLES.length)]!; const [far, turn] = [Math.sqrt(Math.random()) * r * 0.9, Math.random() * 6.283]; sparks.puff({ kind: 'spark', at: Math.random() < 0.4 ? [px + Math.cos(turn) * far, 0.06, pz + Math.sin(turn) * far] : [(Math.random() * 2 - 1) * FIELD.x, 0.06, (Math.random() * 2 - 1) * FIELD.z], go: [0, 1.7, 0], spread: 0.5, life: 0.24, size: 0.05, color: '#cfe2f2', power: 0.8, weight: 11 }, 2); }
+        space.bed('rain', 0.75);
+      }
+      // A super pass draws its way, and a strong shot leaves a trail.
+      if (b.guided >= 0) sparks.puff({ kind: 'spark', at: ball.position.toArray(), life: 0.7, size: 0.42, color: '#4dffc3', power: 5, spread: 0.7 }, 6);
+      else if (quick > 15 && b.phase === 'play') sparks.puff(quick > 28 ? { kind: 'spark', at: ball.position.toArray(), life: 0.5, size: 0.5, color: '#ff7a2c', power: 5, spread: 1 } : { kind: 'spark', at: ball.position.toArray(), life: 0.28, size: 0.3, color: '#cfe8ff', power: 1.6, spread: 0.4 }, quick > 28 ? 7 : 2);
       for (const goal of place.goals) goal.move(dt, ball.position.x, ball.position.y, ball.position.z);
       if (!CALM) place.move(now);
       const mine = men[b.me];
       ring.visible = !!mine;
       if (mine) { ring.position.x = mine.g.position.x; ring.position.z = mine.g.position.z; }
       ring.scale.setScalar(1 + Math.sin(now / 260) * 0.05);
+      meter.visible = !!mine && b.charge > 0.12;
+      if (mine && meter.visible) { meter.position.x = mine.g.position.x; meter.position.z = mine.g.position.z; meter.geometry.setDrawRange(0, Math.round(b.charge * 48) * 6); meterGlow.color.setRGB(2.4, 2.1 - b.charge * 1.7, 0.25); }
       // Each half of the stadium looks at its own team; it warms up when the ball nears a goal.
       const scored = b.phase === 'goal' ? (b.ball[0] > 0 ? 0 : 1) : -1;
       const heat = Math.max(0, Math.abs(ball.position.x) / FIELD.x - 0.45) * 0.55;
@@ -258,6 +310,7 @@ export default function Gol() {
     return () => { stop(); keys.stop(); space.dispose(); place.prints.dispose(); stage.dispose(); };
   }, [again]);
 
+  const pads = <PowerPads power={hud?.power ?? null} attack="Barrida" onPower={(d) => { input.current.power = d; }} onAttack={(d) => { input.current.attack = d; }} />;
   return (
     <div className="arena" ref={host}>
       <Veil show={show} />
@@ -266,12 +319,15 @@ export default function Gol() {
           <div className="scoreboard" role="status"><b data-team="0">{hud.score[0]}</b><span data-hurry={hud.hurry || undefined}>{hud.time}</span><b data-team="1">{hud.score[1]}</b></div>
           <p className="hint">{hud.note}</p>
           {hud.big && <strong className="shoutout" key={hud.big}>{hud.big}</strong>}
+          {hud.cry && !hud.big && <strong className="shoutout cry" key={hud.cry}>{hud.cry}</strong>}
+          {!TOUCH && playing && pads}
         </>
       )}
       {TOUCH && playing && (
         <>
           <Stick on={(x, z) => { input.current.x = x; input.current.z = z; }} />
-          <div className="pads right">
+          <div className="pads right four">
+            {pads}
             <Hold label="Pasar" on={(d) => { input.current.pass = d; }}>Pasar</Hold>
             <Hold label="Tirar" className="main" on={(d) => { input.current.shoot = d; }}>Tirar</Hold>
           </div>

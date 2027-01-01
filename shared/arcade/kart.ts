@@ -72,12 +72,26 @@ export function spot(track: Track, i: number, lat: number): { x: number; z: numb
 const built = new Map<string, Track>();
 export const trackOf = (id: string): Track => { let t = built.get(id); if (!t) built.set(id, t = build(id)); return t; };
 
-export type Item = 'turbo' | 'aguacate' | 'trompo';
-export const ITEMS: readonly Item[] = ['turbo', 'aguacate', 'trompo'];
+/** `doble` is what is left of a `triple` after its first use. */
+export type Item = 'turbo' | 'aguacate' | 'trompo' | 'escudo' | 'rayo' | 'triple' | 'doble' | 'super' | 'cambio' | 'pastel' | 'globo';
+/** What comes out of the boxes. Whoever goes in front gets something to defend with; whoever is behind, something to come back with. */
+export const ITEMS: Record<'front' | 'middle' | 'back', readonly Item[]> = {
+  front: ['aguacate', 'escudo', 'aguacate', 'turbo', 'escudo'],
+  middle: ['turbo', 'trompo', 'escudo', 'pastel', 'triple', 'globo', 'cambio'],
+  back: ['triple', 'rayo', 'super', 'pastel', 'cambio', 'globo', 'super'],
+};
+/** Seconds that a shield lasts, and that a lightning slows. */
+export const SHIELD = 9;
+export const SLOWED = 1.8;
+/** Seconds of super speed: nothing stops it, not even the grass. */
+export const RUSH = 3.5;
+/** Seconds until a water balloon bursts, and meters that it reaches. */
+export const FUSE = 1.1;
+export const BLAST = 7;
 export interface Kart {
   x: number; z: number; a: number; vx: number; vz: number;
   /** Nearest point of the center line, and distance driven in points. */ at: number; run: number; /** Meters from the center, to the right. */ lat: number;
-  /** Seconds left of each. */ boost: number; spin: number;
+  /** Seconds left of each. */ boost: number; spin: number; shield: number; slow: number; rush: number;
   /** Seconds of the current drift; its side is the sign. */ drift: number;
   item: Item | ''; held: boolean;
   /** Top speed of the computer's karts, 1 for people. */ top: number;
@@ -91,7 +105,7 @@ export function gridKart(track: Track, place: number, top = 1): Kart {
   const back = -4 - place * 2;
   const { x, z } = spot(track, back, place % 2 ? 3 : -3);
   const at = mod(back, track.n);
-  return { x, z, a: track.a[at]!, vx: 0, vz: 0, at, run: back, lat: place % 2 ? 3 : -3, boost: 0, spin: 0, drift: 0, item: '', held: false, top };
+  return { x, z, a: track.a[at]!, vx: 0, vz: 0, at, run: back, lat: place % 2 ? 3 : -3, boost: 0, spin: 0, shield: 0, slow: 0, rush: 0, drift: 0, item: '', held: false, top };
 }
 
 const MAX = 29;
@@ -100,18 +114,22 @@ export function drive(k: Kart, [steer, gas, brake, use]: Input, track: Track): I
   let thrown: Item | '' = '';
   const free = k.spin <= 0;
   if (use && !k.held && k.item && free) {
-    if (k.item === 'turbo') k.boost = 1.6; else thrown = k.item;
-    k.item = '';
+    const { item } = k;
+    k.item = item === 'triple' ? 'doble' : item === 'doble' ? 'turbo' : '';
+    if (item === 'escudo') k.shield = SHIELD; else if (item === 'super') { k.rush = RUSH; k.slow = 0; } else if (item === 'turbo' || item === 'triple' || item === 'doble') k.boost = 1.6; else thrown = item;
   }
   k.held = use === 1;
   k.boost = Math.max(0, k.boost - STEP);
   k.spin = Math.max(0, k.spin - STEP);
+  k.shield = Math.max(0, k.shield - STEP);
+  k.slow = Math.max(0, k.slow - STEP);
+  k.rush = Math.max(0, k.rush - STEP);
 
   const [fx, fz] = [Math.sin(k.a), Math.cos(k.a)];
   let ahead = k.vx * fx + k.vz * fz;
   let side = k.vx * -fz + k.vz * fx; // to the right
   const grass = Math.abs(k.lat) > track.half;
-  const max = (k.boost > 0 ? 41 : grass ? 13 : MAX) * k.top;
+  const max = (k.rush > 0 ? 47 : k.slow > 0 ? (grass ? 11 : 17) : k.boost > 0 ? 41 : grass ? 13 : MAX) * k.top;
   const drifting = free && brake === 1 && Math.abs(steer) > 0.3 && ahead > 14;
   if (drifting) {
     // Changing sides starts again.
@@ -122,7 +140,8 @@ export function drive(k: Kart, [steer, gas, brake, use]: Input, track: Track): I
   }
   if (!free) ahead *= 1 - 2.2 * STEP;
   else if (brake && !drifting) ahead = Math.max(-8, ahead - 38 * STEP);
-  else if (k.boost > 0) ahead += 45 * STEP;
+  else if (k.rush > 0) ahead += 60 * STEP;
+  else if (k.boost > 0 && k.slow <= 0) ahead += 45 * STEP;
   else if (gas && ahead < max) ahead += (ahead < 12 ? 22 : 13) * STEP;
   else if (!gas) ahead *= 1 - 0.9 * STEP;
   if (ahead > max) ahead = Math.max(max, ahead - 40 * STEP);
@@ -130,7 +149,7 @@ export function drive(k: Kart, [steer, gas, brake, use]: Input, track: Track): I
 
   // Against a wall there is no speed, but it must still be possible to turn and leave.
   const grip = Math.min(1, Math.max(Math.abs(ahead) / 9, gas || brake ? 0.5 : 0));
-  if (free) k.a -= steer * (ahead < -1 ? -1 : 1) * (drifting ? 2.35 : 1.75) * grip * STEP;
+  if (free) k.a -= steer * (ahead < -1 ? -1 : 1) * (drifting ? 2.35 : k.rush > 0 ? 2.2 : 1.75) * grip * STEP;
   // The speed keeps its direction while the kart turns: that is what makes it slide.
   k.vx = fx * ahead - fz * side;
   k.vz = fz * ahead + fx * side;
@@ -173,13 +192,16 @@ export function settle(k: Rolling, track: Track): void {
 export interface KartView {
   me: number; nicks: string[]; track: string; laps: number;
   /** Milliseconds of the race; below zero, the countdown. */ t: number;
-  /** x, z, angle, speed, marks (1 boost, 2 spin, 4 drift, 8 finished), points driven. */
+  /** x, z, angle, speed, marks (1 boost, 2 spin, 4 drift, 8 finished, 16 shield, 32 struck by lightning, 64 super speed), points driven. */
   k: [number, number, number, number, number, number][];
   /** Seats from first to last. */ order: number[];
   /** Number of the last input that the server has used, and the kart after it. null for who only watches. */
   mine: { ack: number; kart: Kart; /** Position in milliseconds, or null. */ done: number | null } | null;
   /** Boxes that can be taken now, one bit each. */ boxes: number;
   /** id, x, z. */ traps: [number, number, number][]; tops: [number, number, number][];
+  /** The last lightning: its number, and who threw it. */ bolt: [number, number] | null;
+  /** The last change of places: its number, who asked for it, and with whom. */ swap: [number, number, number] | null;
+  /** id, x, z, and the seat that threw it. */ pies: [number, number, number, number][]; balloons: [number, number, number, number][];
   over: boolean;
 }
 /** Several steps travel together. `n` is the number of the last one. */

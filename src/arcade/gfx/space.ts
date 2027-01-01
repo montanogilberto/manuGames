@@ -55,8 +55,9 @@ const HALLS: Record<Hall, { long: number; wet: number; dull: number }> = {
   open: { long: 0.5, wet: 0.06, dull: 2400 }, field: { long: 1.1, wet: 0.13, dull: 2600 }, stadium: { long: 2.2, wet: 0.26, dull: 3200 }, room: { long: 0.35, wet: 0.2, dull: 5200 },
 };
 /** Sounds that are everywhere. */
-export type Bed = 'wind' | 'waves' | 'crowd' | 'birds' | 'room';
+export type Bed = 'rain' | 'wind' | 'waves' | 'crowd' | 'birds' | 'room';
 const BEDS: Record<Bed, { kind: BiquadFilterType; hertz: number; narrow: number; /** It comes and goes: times per second, and how much. */ sway: readonly [speed: number, much: number]; loud: number }> = {
+  rain: { kind: 'highpass', hertz: 2600, narrow: 0.3, sway: [0.17, 0.18], loud: 0.16 },
   wind: { kind: 'bandpass', hertz: 420, narrow: 0.5, sway: [0.13, 0.4], loud: 0.5 },
   waves: { kind: 'lowpass', hertz: 620, narrow: 0.2, sway: [0.11, 0.75], loud: 0.5 },
   crowd: { kind: 'bandpass', hertz: 620, narrow: 0.7, sway: [0.21, 0.22], loud: 0.6 },

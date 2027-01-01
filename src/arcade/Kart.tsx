@@ -1,21 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
 import type { Group } from 'three';
-import { drive, SEND_EVERY, SHOULDER, STEP, trackOf, type Input, type Item, type Kart as KartState, type KartAct, type KartView } from '../../shared/arcade/kart.ts';
+import { effectFor, SLOT_OF_ITEM } from '../../shared/arcade/effects.ts';
+import { BLAST, drive, FUSE, SEND_EVERY, SHOULDER, STEP, trackOf, type Input, type Item, type Kart as KartState, type KartAct, type KartView } from '../../shared/arcade/kart.ts';
 import { rubbing } from '../../shared/arcade/tires.ts';
+import { useCoins } from '../coins.ts';
 import { decals } from './gfx/decals.ts';
 import { createSpace } from './gfx/space.ts';
 import { bumpAt, cameraLimit, Gearbox, Grime, Ride, roomBehind, SOILS, sprayAt, underAt, WHEELS } from './kartRide.ts';
-import { boxModel, COLORS, kartModel, kartParts, topModel, trapModel, type KartModel } from './kartScene.ts';
+import { balloonModel, boxModel, COLORS, kartModel, kartParts, pieModel, topModel, trapModel, type KartModel } from './kartScene.ts';
 import { engine, rush, squeal } from './kartSound.ts';
 import { LOOKS, settingOf, world } from './kartWorld.ts';
+import { putGlow, effectOf } from './looks.ts';
 import { net } from './net.ts';
 import { CALM, createStage, label, mix, mixAngle, NoGraphics, Timeline, turnTo, watchKeys, type Stage } from './scene.ts';
 import { sound } from './sound.ts';
 import { Hold, TOUCH } from './touch.tsx';
+import './powers.css';
 import { Veil, type Show } from './Veil.tsx';
 
-const ITEM: Record<Item, [string, string]> = { turbo: ['🔥', 'Turbo'], aguacate: ['🥑', 'Aguacate'], trompo: ['🌀', 'Trompo'] };
-interface Hud { place: number; of: number; lap: number; laps: number; time: string; item: Item | ''; big: string; note: string }
+const ITEM: Record<Item, [string, string]> = { turbo: ['🔥', 'Turbo'], aguacate: ['🥑', 'Aguacate'], trompo: ['🌀', 'Trompo'], escudo: ['🫧', 'Escudo'], rayo: ['⚡', 'Rayo'], triple: ['🔥', 'Turbo × 3'], doble: ['🔥', 'Turbo × 2'], super: ['🌈', 'Súper velocidad'], cambio: ['🔀', 'Cambio de lugar'], pastel: ['🥧', 'Pastel volador'], globo: ['🎈', 'Globo de agua'] };
+const RAINBOW = ['#ff4d6d', '#ffb02e', '#ffe14d', '#4ddf7a', '#38a8ff', '#b06bff'];
+interface Hud { place: number; of: number; lap: number; laps: number; time: string; item: Item | ''; big: string; note: string; cry: string }
 const clock = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
 /** Color of what sticks to the body, darker than the dust in the air. */
@@ -28,6 +34,8 @@ export default function Kart() {
   const dots = useRef<SVGGElement>(null);
   const pads = useRef({ left: false, right: false, brake: false, use: false });
   const [hud, setHud] = useState<Hud | null>(null);
+  const using = useCoins((c) => c.purse?.using);
+  const own = hud?.item ? effectFor(using, SLOT_OF_ITEM[hud.item]) : null;
   const [show, setShow] = useState<Show>('loading');
   /** Grows when everything has to be drawn again from zero. */
   const [again, setAgain] = useState(0);
@@ -60,6 +68,7 @@ export default function Kart() {
     const { me } = first;
     const models: KartModel[] = first.nicks.map((nick, i) => {
       const m = kartModel(COLORS[i % COLORS.length]!, parts, SOIL[first.track]);
+      putGlow(m.g, i, 5.5, 0.8);
       if (i !== me) { const l = label(nick); l.position.y = 3; m.g.add(l); }
       scene.add(m.g);
       return m;
@@ -67,15 +76,21 @@ export default function Kart() {
     const oneBox = boxModel(stage.time);
     const boxes = track.boxes.map((b) => { const m = oneBox.clone(); m.position.set(b.x, 0, b.z); scene.add(m); return m; });
     /** Things that appear and disappear, by their number. */
-    const things = (make: () => Group) => {
+    const things = (make: (from: number) => Group) => {
       const all = new Map<number, Group>();
-      return (now: [number, number, number][], each: (g: Group, x: number, z: number) => void) => {
+      return (now: [id: number, x: number, z: number, from?: number][], each: (g: Group, x: number, z: number) => void) => {
         for (const [id, g] of all) if (!now.some((n) => n[0] === id)) { scene.remove(g); all.delete(id); }
-        for (const [id, x, z] of now) { let g = all.get(id); if (!g) { g = make(); g.position.set(x, 0, z); scene.add(g); all.set(id, g); } each(g, x, z); }
+        for (const [id, x, z, from = -1] of now) { let g = all.get(id); if (!g) { g = make(from); g.position.set(x, 0, z); scene.add(g); all.set(id, g); } each(g, x, z); }
       };
     };
-    const traps = things(trapModel);
-    const tops = things(topModel);
+    const traps = things(() => trapModel());
+    const tops = things(() => topModel());
+    const pies = things((from) => pieModel(effectOf(from, 'pastel')?.color));
+    /** The water balloons in the air. The page draws the curve; the server says when it bursts. */
+    const balloons = new Map<number, { g: Group; ball: THREE.Mesh; age: number; x: number; z: number; fromX: number; fromZ: number; color: number | undefined }>();
+    const bubbles = models.map((m, i) => { const b = new THREE.Mesh(new THREE.SphereGeometry(2.3, 24, 16), new THREE.MeshBasicMaterial({ color: effectOf(i, 'escudo')?.color ?? 0x7fdcff, transparent: true, opacity: 0.3, depthWrite: false })); b.position.y = 0.9; b.visible = false; b.renderOrder = 5; m.g.add(b); return b; });
+    let cry = { text: '', until: 0 };
+    const say = (text: string) => { cry = { text, until: performance.now() + 1300 }; };
 
     space.bed(first.track === 'costa' ? 'birds' : 'wind', first.track === 'costa' ? 0.5 : 0.6);
     const time = new Timeline<KartView>(STEP * SEND_EVERY * 1000);
@@ -114,6 +129,24 @@ export default function Kart() {
       const at = v.me >= 0 ? v.me : v.order[0]!;
       const [, , , , marks, run] = v.k[at]!;
       const old = before?.k[at];
+      if (before) {
+        const nowOn = v.me >= 0 ? v.k[v.me]![4] : 0;
+        const wasOn = v.me >= 0 ? before.k[v.me]![4] : 0;
+        if (v.bolt && v.bolt[0] !== before.bolt?.[0]) { sound.tone(1400, 90, 0.5, 'sawtooth', 0.08); if (v.bolt[1] === v.me) say('¡Rayo para todos!'); }
+        if (nowOn & 32 && !(wasOn & 32)) say('¡Zaz! Te cayó un rayo');
+        if (nowOn & 2 && !(wasOn & 2)) say('¡Ups!');
+        if (nowOn & 64 && !(wasOn & 64)) { say(effectOf(v.me, 'velocidad')?.shout ?? '¡Súper velocidad!'); sound.tune([523, 659, 784, 1047, 1319], 0.06); }
+        if (nowOn & 16 && !(wasOn & 16)) { say(effectOf(v.me, 'escudo')?.shout ?? '¡Escudo!'); sound.tone(500, 900, 0.25, 'sine', 0.15); }
+        for (const [slot, now, was] of [['pastel', v.pies, before.pies], ['globo', v.balloons, before.balloons]] as const) {
+          const text = effectOf(v.me, slot)?.shout;
+          if (text && now.some((o) => o[3] === v.me && !was.some((w) => w[0] === o[0]))) say(text);
+        }
+        if (v.swap && v.swap[0] !== before.swap?.[0]) {
+          const [, who, whom] = v.swap;
+          for (const s of [who, whom]) { const [x, z] = v.k[s]!; sparks.puff({ kind: 'spark', at: [x, 1.2, z], go: [0, 5, 0], spread: 6, life: 0.8, size: 0.14, color: '#c58bff', power: 9, weight: 5 }, 40); }
+          if (who === v.me || whom === v.me) { say(who === v.me ? '¡Cambio de lugar!' : '¡Te cambiaron de lugar!'); sound.tune([440, 880, 440, 880], 0.07); }
+        }
+      }
       if (old && v.me >= 0) {
         if (marks & 1 && !(old[4] & 1)) sound.tone(120, 420, 0.4, 'sawtooth', 0.04);
         if (v.mine!.kart.item && !before!.mine!.kart.item) sound.tune([660, 880, 1100], 0.07);
@@ -127,6 +160,7 @@ export default function Kart() {
       if (old && lap > 1 && Math.floor(old[5] / track.n) + 1 < lap) sound.good();
       before = v;
       const next: Hud = {
+        cry: performance.now() < cry.until ? cry.text : '',
         place: v.order.indexOf(at) + 1, of: v.k.length, lap, laps: v.laps, time: clock(Math.max(0, done ?? v.t)), item: v.mine?.kart.item ?? '',
         big: count > 3 ? '¡Prepárate!' : count > 0 ? String(count) : v.t < 900 ? '¡Arranca!' : done !== null ? '¡Meta!' : wrong ? '¡Da la vuelta!' : '',
         note: v.me < 0 ? 'Estás mirando esta partida' : done !== null && !v.over ? 'Esperando a los demás…' : lap === v.laps && lap > 1 ? 'Última vuelta' : '',
@@ -174,6 +208,9 @@ export default function Kart() {
       }
       if (marks & 1 && !(old.marks & 1)) lives[i]!.ride.kick(0.2, -1.1);
       if (marks & 1 && !(old.marks & 1)) sparks.puff({ kind: 'spark', at: [x - fx * 1.8, 0.7, z - fz * 1.8], go: [-fx * 7, 1.5, -fz * 7], spread: 3, life: 0.5, size: 0.1, color: '#ff9a2e', power: 10, weight: 6 }, 16);
+      if (marks & 32 && !(old.marks & 32)) for (let y = 0; y < 9; y++) sparks.puff({ kind: 'spark', at: [x, y, z], spread: 1.4, life: 0.4, size: 0.3, color: '#ffe14d', power: 12 }, 4);
+      if (old.marks & 16 && !(marks & 16)) { sparks.puff({ kind: 'spark', at: [x, 1.2, z], go: [0, 2, 0], spread: 6, life: 0.6, size: 0.12, color: '#7fdcff', power: 7, weight: 4 }, 24); if (i === view) sound.tone(1100, 500, 0.15, 'sine', 0.15); }
+      if (marks & 64) sparks.puff({ kind: 'spark', at: [x - fx * 1.8, 0.8, z - fz * 1.8], go: [-fx * 5, 1.2, -fz * 5], spread: 1.6, life: 0.7, size: 0.2, color: effectOf(i, 'velocidad')?.color ?? RAINBOW[Math.floor(Math.random() * RAINBOW.length)]!, power: 6, drag: 1 }, 3);
       old.marks = marks;
       // The same amount whatever the speed of the screen; far karts make less.
       old.puffs += dt * (Math.hypot(x - camera.position.x, z - camera.position.z) < 45 ? 34 : 7);
@@ -261,20 +298,23 @@ export default function Kart() {
       slip.x *= fade; slip.z *= fade; slip.a *= fade;
       for (const [i, m] of models.entries()) {
         const [p, q] = [a.k[i]!, b.k[i]!];
-        let [x, z, angle, speed, marks] = [mix(p[0], q[0], k), mix(p[1], q[1], k), mixAngle(p[2], q[2], k), mix(p[3], q[3], k), q[4]];
+        // Changing places with another is not a drive there.
+        const far = Math.hypot(q[0] - p[0], q[1] - p[1]) > 6 ? 1 : k;
+        let [x, z, angle, speed, marks] = [mix(p[0], q[0], far), mix(p[1], q[1], far), mixAngle(p[2], q[2], k), mix(p[3], q[3], k), q[4]];
         let lean = turnTo(p[2], q[2]) * 1.2;
         if (i === me && mine && last) {
           const f = left / STEP;
           [x, z, angle] = [mix(last.x, mine.x, f) + slip.x, mix(last.z, mine.z, f) + slip.z, mixAngle(last.a, mine.a, f) + slip.a];
           speed = Math.hypot(mine.vx, mine.vz);
-          marks = (mine.boost > 0 ? 1 : 0) + (mine.spin > 0 ? 2 : 0) + (mine.drift ? 4 : 0);
+          marks = (mine.boost > 0 ? 1 : 0) + (mine.spin > 0 ? 2 : 0) + (mine.drift ? 4 : 0) + (mine.shield > 0 ? 16 : 0) + (mine.slow > 0 ? 32 : 0) + (mine.rush > 0 ? 64 : 0);
           lean = -steer * 0.1 - (mine.drift ? Math.sign(mine.drift) * 0.3 : 0);
         }
         m.g.position.set(x, 0, z); m.g.rotation.y = angle;
         turned[i] = marks & 2 ? turned[i]! + dt * 13 : turned[i]! * Math.exp(-10 * dt) % (Math.PI * 2);
         m.body.rotation.y += (lean + turned[i]! - m.body.rotation.y) * Math.min(1, dt * 14);
         const turn = i === me && mine ? steer : Math.max(-1, Math.min(1, -turnTo(p[2], q[2]) * 9));
-        for (const f of m.flames) { f.visible = (marks & 1) === 1; f.scale.set(1, 1, 1 + Math.random() * 0.5); }
+        bubbles[i]!.visible = (marks & 16) !== 0;
+        for (const f of m.flames) { f.visible = (marks & 65) !== 0; f.scale.set(1, 1, 1 + Math.random() * 0.5); }
         const near = ((Math.round(q[5]) % track.n) + track.n) % track.n;
         const lat = i === me && mine ? mine.lat : (x - track.x[near]!) * -Math.cos(track.a[near]!) + (z - track.z[near]!) * Math.sin(track.a[near]!);
         const life = lives[i]!;
@@ -327,6 +367,27 @@ export default function Kart() {
       traps(b.traps, () => { /* they do not move */ });
       tops(b.tops, (g, x, z) => { g.position.x += (x - g.position.x) * Math.min(1, dt * 16); g.position.z += (z - g.position.z) * Math.min(1, dt * 16); g.rotation.y += dt * 22; });
 
+      pies(b.pies, (g, x, z) => { g.position.x += (x - g.position.x) * Math.min(1, dt * 18); g.position.z += (z - g.position.z) * Math.min(1, dt * 18); g.rotation.y += dt * 14; });
+      for (const [id, o] of balloons) if (!b.balloons.some((n) => n[0] === id)) {
+        scene.remove(o.g); balloons.delete(id);
+        sparks.puff({ kind: 'spark', at: [o.x, 0.6, o.z], go: [0, 7, 0], spread: 9, life: 0.9, size: 0.2, color: o.color ?? '#5bbcff', power: 4, weight: 14 }, low ? 30 : 80);
+        sparks.puff({ kind: 'smoke', at: [o.x, 0.6, o.z], go: [0, 2, 0], spread: 5, life: 0.8, size: 1.2, grow: 3, color: '#d8efff', alpha: 0.5, drag: 1.5 }, 12);
+        sound.tone(500, 120, 0.3, 'triangle', 0.14);
+      }
+      for (const [id, x, z, from] of b.balloons) {
+        let o = balloons.get(id);
+        if (!o) {
+          // It comes from the nearest kart behind; if it is seen too late, it just falls.
+          const near = models.map((m) => m.g.position).sort((p, q) => Math.hypot(p.x - x, p.z - z) - Math.hypot(q.x - x, q.z - z))[0]!;
+          const color = effectOf(from, 'globo')?.color;
+          o = { ...balloonModel(BLAST, color), color, age: 0, x, z, fromX: near.x, fromZ: near.z };
+          o.g.position.set(x, 0, z); scene.add(o.g); balloons.set(id, o);
+        }
+        o.age += dt;
+        const t = Math.min(1, o.age / FUSE);
+        o.ball.position.set((o.fromX - x) * (1 - t), 1.4 + Math.sin(t * Math.PI) * 6 - t, (o.fromZ - z) * (1 - t));
+      }
+
       if (me < 0) view = b.order[0]!;
       const { x, z } = models[view]!.g.position;
       heading = placed ? mixAngle(heading, models[view]!.g.rotation.y, 1 - Math.exp(-7 * dt)) : models[view]!.g.rotation.y;
@@ -366,8 +427,9 @@ export default function Kart() {
         <>
           <div className="race" role="status"><b>{hud.place}°<small> de {hud.of}</small></b><span>Vuelta {hud.lap} de {hud.laps}</span><span>{hud.time}</span>{hud.note && <em>{hud.note}</em>}</div>
           {hud.big && <strong className="shoutout" key={hud.big}>{hud.big}</strong>}
+          {hud.cry && !hud.big && <strong className="shoutout cry" key={hud.cry}>{hud.cry}</strong>}
           {first.me >= 0 && (hud.item
-            ? <Hold className="item full" label={`Usar ${ITEM[hud.item][1]}`} on={(d) => { pads.current.use = d; }}><span aria-hidden="true">{ITEM[hud.item][0]}</span>{ITEM[hud.item][1]}{!TOUCH && <small>Tecla E</small>}</Hold>
+            ? <Hold className="item full" label={`Usar ${ITEM[hud.item][1]}`} on={(d) => { pads.current.use = d; }}><span aria-hidden="true">{own?.icon ?? ITEM[hud.item][0]}</span>{ITEM[hud.item][1]}{!TOUCH && <small>Tecla E</small>}</Hold>
             : <div className="pad item" aria-hidden="true" />)}
         </>
       )}

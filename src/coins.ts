@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { isEffect, type EffectId } from '../shared/arcade/effects.ts';
 import type { LookId, News } from '../shared/arcade/progress.ts';
 import type { ArcadeId } from '../shared/arcade/protocol.ts';
 import type { CoinsAnswer, CoinsError, Purse } from '../shared/coins.ts';
@@ -27,10 +28,10 @@ export interface CoinsState {
   /** 'off': this server has no coins, and every skin is free. */
   status: 'loading' | 'on' | 'off' | 'failed';
   /** null until the balance is known. */
-  purse: Pick<Purse, 'coins' | 'owned' | 'games'> | null;
+  purse: Pick<Purse, 'coins' | 'owned' | 'effects' | 'using' | 'games'> | null;
   /** What the last match brought, once it is saved. */
   news: News | null;
-  doing: 'open' | 'claim' | 'buy' | 'look' | null;
+  doing: 'open' | 'claim' | 'buy' | 'look' | 'effect' | null;
   error: string;
 }
 
@@ -42,8 +43,8 @@ function prizes(): string[] { try { const list: unknown = JSON.parse(read(PRIZES
 /** Only to show it. The server checks the signature and has the last word. */
 function peek(wallet: string): CoinsState['purse'] {
   try {
-    const { coins, owned, games = {} } = JSON.parse(atob(wallet.split('.')[0]!.replace(/-/g, '+').replace(/_/g, '/'))) as { coins: number; owned: unknown[]; games?: Purse['games'] };
-    return Number.isInteger(coins) ? { coins, owned: owned.filter(isSkin), games } : null;
+    const { coins, owned, effects = [], using = [], games = {} } = JSON.parse(atob(wallet.split('.')[0]!.replace(/-/g, '+').replace(/_/g, '/'))) as { coins: number; owned: unknown[]; effects?: unknown[]; using?: unknown[]; games?: Purse['games'] };
+    return Number.isInteger(coins) ? { coins, owned: owned.filter(isSkin), effects: effects.filter(isEffect), using: using.filter(isEffect), games } : null;
   } catch { return null; }
 }
 async function post<T>(action: string, body: object): Promise<T> {
@@ -76,7 +77,7 @@ class CoinsStore {
     this.line = next.catch(() => {});
     return next;
   }
-  private keep({ wallet, coins, owned, games, news }: Purse): void { write(WALLET, wallet); this.set({ status: 'on', purse: { coins, owned, games }, ...(news && { news }) }); }
+  private keep({ wallet, coins, owned, effects, using, games, news }: Purse): void { write(WALLET, wallet); this.set({ status: 'on', purse: { coins, owned, effects, using, games }, ...(news && { news }) }); }
   /** Checks the wallet, or gets a new one. false when there are no coins here. */
   private async ready(): Promise<boolean> {
     if (this.state.status === 'on' && read(WALLET)) return true;
@@ -121,6 +122,15 @@ class CoinsStore {
       if (!(await this.ready())) return;
       await this.collect();
       this.keep(await post<Purse>('look', { wallet: read(WALLET), game, look }));
+    });
+  }
+  /** Puts on another look for a power, or takes it off; if it is not owned yet, buys it. */
+  async effect(effect: EffectId, on: boolean): Promise<boolean> {
+    if (this.state.doing) return false;
+    return this.run('effect', async () => {
+      if (!(await this.ready())) return;
+      await this.collect();
+      this.keep(await post<Purse>('effect', { wallet: read(WALLET), effect, on }));
     });
   }
   clearError(): void { this.set({ error: '' }); }

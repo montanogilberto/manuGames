@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Color, Plane, Raycaster, Vector2, Vector3 } from 'three';
-import { ARENA, ARENAS, BOLT, clear, FOE_BOLT, keepIn, lead, LIFE, PULSE, SEND_EVERY, STEP, STOMP, walk, type Robot, type RobotInput, type RobotsAct, type RobotsView } from '../../shared/arcade/robots.ts';
+import { ARENA, ARENAS, BOLT, clear, FOE_BOLT, GIFTS, keepIn, lead, LIFE, PULSE, SEND_EVERY, STEP, STOMP, walk, type Robot, type RobotInput, type RobotsAct, type RobotsView } from '../../shared/arcade/robots.ts';
 import { arenaWorld, domes, LOOKS, settingOf } from './arenaWorld.ts';
-import { paintOf } from './looks.ts';
+import { putGlow, paintOf } from './looks.ts';
 import { net } from './net.ts';
 import './robo.css';
 import { COLORS, machines, robotModel, wideOf } from './roboScene.ts';
@@ -48,6 +48,7 @@ export default function Robo() {
     const [hot, foeHot] = [shines.map((c) => c.clone().multiplyScalar(4.5).addScalar(0.7)), new Color(5, 0.7, 2.6)];
     const models = first.nicks.map((nick, i) => {
       const m = robotModel(i, paints[i]!);
+      putGlow(m.g, i, 5, 1.3);
       if (i !== me) { const l = label(nick); l.position.y = 3.1; l.scale.multiplyScalar(0.8); m.g.add(l); }
       scene.add(m.g, m.shade);
       return m;
@@ -75,7 +76,7 @@ export default function Robo() {
       const dot = (x: number, z: number, r: number, color: string) => { pen.fillStyle = color; pen.beginPath(); pen.arc(at(x), at(z), r, 0, 7); pen.fill(); };
       pen.clearRect(0, 0, w, w);
       for (const [x, z, r] of ARENAS[arena]!.posts) dot(x, z, (r / ARENA) * (w / 2), '#ffffff2e');
-      for (const [x, z, kind] of v.gifts) dot(x, z, 6, kind ? '#5fc8ff' : '#57ff8e');
+      for (const [x, z, kind] of v.gifts) dot(x, z, kind > 1 ? 8 : 6, css(GIFTS[kind].color));
       for (const [, kind, x, z] of v.foes) dot(x, z, kind === 2 ? 15 : 6, kind === 2 ? '#ff5a3c' : '#ffa07a');
       v.k.forEach(([x, z, , , marks], i) => { if (marks & 1) return; if (i === v.me) dot(x, z, 11, '#fff'); dot(x, z, 8, css(colorOf(i))); });
     };
@@ -113,6 +114,9 @@ export default function Robo() {
           if (q[4] & 1 && !(p[4] & 1)) { sound.bad(); if (!CALM) shake = 1; }
         }
       }
+      // The gift that has just gone, next to this robot, is ours.
+      const spot = v.k[me];
+      if (before && spot) for (const [x, z, kind] of before.gifts) if (kind > 1 && Math.hypot(x - spot[0], z - spot[1]) < 2.6 && !v.gifts.some((g) => g[0] === x && g[1] === z)) { shout = { text: GIFTS[kind].name, until: now + 1300 }; sound.tune([660, 880, 1100, 1320], 0.06); }
       before = v;
       if (shout && now > shout.until) shout = null;
       const own = v.k[me];
@@ -201,6 +205,8 @@ export default function Robo() {
     const pace = new Map<number, { x: number; z: number; vx: number; vz: number; born: number }>();
     const was = models.map(() => ({ x: 0, z: 0, vx: 0, vz: 0, down: false, puffs: 0, fallen: 0 }));
     const eye = new Vector3();
+    /** Stronger shots are bigger. */
+    const big = (who: number): [number, number, number] => ((before?.k[who]?.[4] ?? 0) & 32 ? [2.3, 2.3, 1.5] : [1, 1, 1]);
     let old: RobotsView | null = null;
     let bossSeen = { x: 0, z: 0, stomp: 0, smoke: 0 };
     let heardPulse = 0;
@@ -215,7 +221,7 @@ export default function Robo() {
         for (const [id, kind, x, z] of old.foes) if (!alive.has(id) && v.won !== false) { boom(x, kind === 2 ? 2.2 : 0.8, z, kind === 2 ? 4 : kind ? 1.3 : 1, kind === 2 ? ['#a3262b', '#3c434c', '#a3262b', '#d9cdb4'] : kind ? ['#7440b8', '#59636e'] : ['#e8791f', '#59636e']); pace.delete(id); }
         const flying = new Set(v.shots.map((s) => s[0]));
         for (const [id, x, z, a, from] of old.shots) if (!flying.has(id) && from !== me) { const f = (from < 0 ? FOE_BOLT : BOLT.v) * 0.03; spit(x + Math.sin(a) * f, z + Math.cos(a) * f, a, from < 0 ? foeHot : shines[from]!); }
-        for (const [x, z, kind] of old.gifts) if (!v.gifts.some((g) => g[0] === x && g[1] === z)) sparks.puff({ kind: 'spark', at: [x, 1, z], go: [0, 3, 0], spread: 3, life: 0.6, size: 0.08, color: kind ? '#5fc8ff' : '#57ff8e', power: 7, weight: 4 }, 22);
+        for (const [x, z, kind] of old.gifts) if (!v.gifts.some((g) => g[0] === x && g[1] === z)) sparks.puff({ kind: 'spark', at: [x, 1, z], go: [0, 3, 0], spread: 3, life: 0.6, size: 0.08, color: css(GIFTS[kind].color), power: 7, weight: 4 }, 22);
       }
       for (const [id, x, z, who] of v.pulses) if (id > heardPulse) { heardPulse = id; if (who !== me) { wave(x, z, who); sound.tone(who < 0 ? 90 : 110, who < 0 ? 38 : 420, 0.36, 'sawtooth', 0.09); } }
       old = v;
@@ -297,14 +303,14 @@ export default function Robo() {
         const p = shots.get(id);
         const back = (who < 0 ? FOE_BOLT : BOLT.v) * STEP * SEND_EVERY * (1 - k);
         const [px, pz] = p ? [mix(p[1], x, k), mix(p[2], z, k)] : [x - Math.sin(turn) * back, z - Math.cos(turn) * back];
-        if (who < 0) all.orb.add(px, BOLT.high, pz, 0, turn, 0, 1 + Math.sin(now / 50 + id) * 0.12, undefined, undefined, foeHot); else all.bolt.add(px, BOLT.high, pz, 0, turn, 0, 1, 1, 1, hot[who]!);
+        if (who < 0) all.orb.add(px, BOLT.high, pz, 0, turn, 0, 1 + Math.sin(now / 50 + id) * 0.12, undefined, undefined, foeHot); else all.bolt.add(px, BOLT.high, pz, 0, turn, 0, ...big(who), hot[who]!);
       }
       const targets = waves ? b.foes.filter((f) => !(f[6] & 8)).map((f) => ({ x: pace.get(f[0])!.x, z: pace.get(f[0])!.z, r: wideOf(f[1]) })) : was.flatMap((o, i) => (i === me || o.down ? [] : [{ x: o.x, z: o.z, r: 1.2 }]));
       bolts = bolts.filter((s2) => {
         s2.life -= dt; s2.x += Math.sin(s2.a) * BOLT.v * dt; s2.z += Math.cos(s2.a) * BOLT.v * dt;
         const hit = targets.some((t) => Math.hypot(t.x - s2.x, t.z - s2.z) < t.r);
         if (hit || keepIn({ x: s2.x, z: s2.z }, BOLT.r, arena)) { spit(s2.x, s2.z, s2.a, shines[me]!); if (hit) sound.tone(1150, 820, 0.05, 'triangle', 0.05); return false; }
-        all.bolt.add(s2.x, BOLT.high, s2.z, 0, s2.a, 0, 1, 1, 1, hot[me]!);
+        all.bolt.add(s2.x, BOLT.high, s2.z, 0, s2.a, 0, ...big(me), hot[me]!);
         return s2.life > 0;
       });
       all.gifts(b.gifts, now);

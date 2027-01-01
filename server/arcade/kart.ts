@@ -1,4 +1,5 @@
-import { COUNTDOWN_MS, drive, gridKart, IDLE, ITEMS, SEATS, SEND_EVERY, settle, spot, STEP, trackOf, turnTo, type Input, type Kart, type KartView, type Track } from '../../shared/arcade/kart.ts';
+import { effectFor, type EffectId } from '../../shared/arcade/effects.ts';
+import { BLAST, COUNTDOWN_MS, drive, FUSE, GAP, gridKart, IDLE, ITEMS, SEATS, SEND_EVERY, settle, SLOWED, spot, STEP, trackOf, turnTo, type Input, type Kart, type KartView, type Track } from '../../shared/arcade/kart.ts';
 import type { Kind, Match } from './rooms.ts';
 
 const STEP_MS = STEP * 1000;
@@ -12,8 +13,8 @@ const CLOSING_MS = 30_000;
 const LONGEST_MS = 6 * 60_000;
 const KART_R = 1.15;
 
-interface Racer { k: Kart; bot: boolean; queue: { n: number; input: Input }[]; got: number; ack: number; credit: number; heardAt: number; done: number | null; lane: number; laneAt: number; useAt: number }
-interface Top { id: number; at: number; lat: number; from: number; life: number; x: number; z: number }
+interface Racer { k: Kart; bot: boolean; queue: { n: number; input: Input }[]; got: number; ack: number; credit: number; heardAt: number; done: number | null; lane: number; laneAt: number; useAt: number; skins: readonly EffectId[]; /** What it keeps can be thrown once more. */ again: boolean }
+interface Top { id: number; at: number; lat: number; from: number; life: number; x: number; z: number; /** Faster, and it turns more. */ pie: boolean }
 
 const round = (v: number, k = 100) => Math.round(v * k) / k;
 const clock = (ms: number) => `${Math.floor(ms / 60_000)}:${(ms % 60_000 / 1000).toFixed(2).padStart(5, '0')}`;
@@ -29,6 +30,9 @@ export class KartRace implements Match {
   private tops: Top[] = [];
   private t = -COUNTDOWN_MS;
   private id = 0;
+  private bolt: KartView['bolt'] = null;
+  private swap: KartView['swap'] = null;
+  private balloons: { id: number; x: number; z: number; from: number; left: number }[] = [];
   private closesAt = LONGEST_MS;
   private over = false;
   constructor(nicks: string[], people: number, track: string, laps: number, random: () => number = Math.random, skill = 0.5) {
@@ -38,10 +42,15 @@ export class KartRace implements Match {
     this.racers = nicks.map((_, i) => {
       const bot = i >= people;
       const place = bot ? i - people : nicks.length - people + i;
-      return { k: gridKart(this.track, place, bot ? 0.88 + random() * 0.09 + (skill - 0.5) * 0.12 : 1), bot, queue: [], got: 0, ack: 0, credit: 0, heardAt: 0, done: null, lane: 0, laneAt: 0, useAt: 0 };
+      return { k: gridKart(this.track, place, bot ? 0.88 + random() * 0.09 + (skill - 0.5) * 0.12 : 1), bot, queue: [], got: 0, ack: 0, credit: 0, heardAt: 0, done: null, lane: 0, laneAt: 0, useAt: 0, skins: [], again: false };
     });
   }
 
+  gift(seat: number, skins: readonly EffectId[]): void {
+    const r = this.racers[seat]!;
+    r.skins = skins;
+    r.k.item = effectFor(skins, 'velocidad')?.starts ? 'super' : effectFor(skins, 'escudo')?.starts ? 'escudo' : '';
+  }
   act(seat: number, { n, i }: Record<string, unknown>): void {
     const r = this.racers[seat]!;
     if (r.bot || r.done !== null || !Number.isSafeInteger(n) || !Array.isArray(i) || i.length > QUEUE) return;
@@ -74,22 +83,73 @@ export class KartRace implements Match {
     const steer = Math.max(-1, Math.min(1, -off * 2.6));
     let use: 0 | 1 = 0;
     if (!k.item) r.useAt = this.t + 1500 + this.random() * 4000;
-    else if (this.t > r.useAt) use = 1;
+    else if (this.t > r.useAt && !k.held) use = 1;
     return [steer, Math.abs(off) > 0.7 && speed > 16 ? 0 : 1, 0, use];
   }
 
   private go(r: Racer, input: Input): void {
-    const thrown = drive(r.k, input, this.track);
     const { k } = r;
+    const [rush, shield] = [k.rush, k.shield];
+    const thrown = drive(k, input, this.track);
+    if (k.rush > rush) k.rush *= effectFor(r.skins, 'velocidad')?.lasts ?? 1;
+    if (k.shield > shield) k.shield *= effectFor(r.skins, 'escudo')?.lasts ?? 1;
+    if ((thrown === 'pastel' || thrown === 'globo') && r.again && effectFor(r.skins, thrown)?.twice) { k.item = thrown; r.again = false; }
     const seat = this.racers.indexOf(r);
     if (thrown === 'aguacate') this.traps.push({ id: ++this.id, x: k.x - Math.sin(k.a) * 2.6, z: k.z - Math.cos(k.a) * 2.6, from: seat, since: this.t });
-    if (thrown === 'trompo') this.tops.push({ id: ++this.id, at: k.at + 2, lat: k.lat, from: seat, life: 5, x: k.x, z: k.z });
+    if (thrown === 'trompo') this.tops.push({ id: ++this.id, at: k.at + 2, lat: k.lat, from: seat, life: 5, x: k.x, z: k.z, pie: false });
+    if (thrown === 'pastel') this.tops.push({ id: ++this.id, at: k.at + 2, lat: k.lat, from: seat, life: 4, x: k.x, z: k.z, pie: true });
+    if (thrown === 'globo') this.toss(seat);
+    // With nobody in front it is not spent.
+    if ((thrown === 'rayo' && !this.strike(seat)) || (thrown === 'cambio' && !this.trade(seat))) k.item = thrown;
     if (r.done === null && k.run >= this.laps * this.track.n) {
       r.done = Math.max(1, Math.round(this.t));
       if (!r.bot) this.closesAt = Math.min(this.closesAt, this.t + CLOSING_MS);
     }
   }
-  private hit(k: Kart): void { if (k.spin <= 0) { k.spin = 1.1; k.boost = 0; k.drift = 0; } }
+  /** A lightning slows everyone who goes in front. */
+  private strike(seat: number): boolean {
+    if (!this.next(seat)) return false;
+    this.bolt = [(this.bolt?.[0] ?? 0) + 1, seat];
+    const { run } = this.racers[seat]!.k;
+    for (const { k, done } of this.racers) if (done === null && k.run > run && !this.saved(k)) { k.slow = SLOWED; k.boost = 0; k.drift = 0; }
+    return true;
+  }
+  /** Who goes just in front, still in the race. */
+  private next(seat: number): Racer | undefined {
+    const { run } = this.racers[seat]!.k;
+    return this.racers.filter((r, i) => i !== seat && r.done === null && r.k.run > run).sort((a, b) => a.k.run - b.k.run)[0];
+  }
+  /** Changes places with whoever goes just in front, unless a shield stops it. */
+  private trade(seat: number): boolean {
+    const [me, other] = [this.racers[seat]!.k, this.next(seat)];
+    if (!other) return false;
+    if (this.saved(other.k)) return true;
+    const place = ({ x, z, a, vx, vz, at, run, lat }: Kart) => ({ x, z, a, vx, vz, at, run, lat });
+    const [mine, theirs] = [place(me), place(other.k)];
+    Object.assign(me, theirs, { drift: 0 }); Object.assign(other.k, mine, { drift: 0 });
+    this.swap = [(this.swap?.[0] ?? 0) + 1, seat, this.racers.indexOf(other)];
+    return true;
+  }
+  /** A water balloon flies to where the next kart will be, or a little ahead if there is none near. */
+  private toss(seat: number): void {
+    const { k } = this.racers[seat]!;
+    const prey = this.next(seat)?.k;
+    const near = prey && (prey.run - k.run) * GAP < 45 ? prey : null;
+    const from = near ?? k;
+    const ahead = (Math.hypot(from.vx, from.vz) * FUSE + (near ? 0 : 14)) / GAP;
+    this.balloons.push({ id: ++this.id, ...spot(this.track, from.at + ahead, from.lat), from: seat, left: FUSE });
+  }
+  private explode(): void {
+    this.balloons = this.balloons.filter((b) => {
+      b.left -= STEP;
+      if (b.left > 0) return true;
+      for (const [i, { k }] of this.racers.entries()) if (i !== b.from && Math.hypot(k.x - b.x, k.z - b.z) < BLAST) this.hit(k, effectFor(this.racers[b.from]!.skins, 'globo')?.lasts);
+      return false;
+    });
+  }
+  /** A shield stops one blow, and breaks. */
+  private saved(k: Kart): boolean { if (k.rush > 0) return true; const had = k.shield > 0; k.shield = 0; return had; }
+  private hit(k: Kart, long = 1): void { if (k.spin <= 0 && !this.saved(k)) { k.spin = 1.1 * long; k.boost = 0; k.drift = 0; } }
 
   step(): void {
     if (this.over) return;
@@ -105,6 +165,7 @@ export class KartRace implements Match {
     }
     this.touch();
     this.moveTops();
+    this.explode();
     const people = this.racers.filter((r) => !r.bot);
     if (this.t >= this.closesAt || (people.length > 0 ? people : this.racers).every((r) => r.done !== null)) this.over = true;
   }
@@ -128,7 +189,10 @@ export class KartRace implements Match {
       if (!k.item) for (const [i, b] of track.boxes.entries()) {
         if (this.t < this.boxAt[i]! || (b.x - k.x) ** 2 + (b.z - k.z) ** 2 > 4.5) continue;
         this.boxAt[i] = this.t + BOX_MS;
-        k.item = ITEMS[Math.floor(this.random() * ITEMS.length)]!;
+        const place = racers.filter((o) => o.k.run > k.run).length;
+        const list = ITEMS[place === 0 ? 'front' : place >= racers.length / 2 ? 'back' : 'middle'];
+        racers.find((r) => r.k === k)!.again = true;
+        k.item = list[Math.floor(this.random() * list.length)]!;
         break;
       }
     }
@@ -143,14 +207,14 @@ export class KartRace implements Match {
   private moveTops(): void {
     const { track, racers } = this;
     this.tops = this.tops.filter((top) => {
-      top.at = (top.at + (50 * STEP) / 2) % track.n;
+      top.at = (top.at + ((top.pie ? 66 : 50) * STEP) / GAP) % track.n;
       top.life -= STEP;
       const ahead = (k: Kart) => (k.at - top.at + track.n) % track.n;
-      const target = racers.filter((_, i) => i !== top.from).map((r) => r.k).filter((k) => ahead(k) < 25).sort((a, b) => ahead(a) - ahead(b))[0];
-      if (target) top.lat += Math.max(-12 * STEP, Math.min(12 * STEP, target.lat - top.lat));
+      const target = racers.filter((_, i) => i !== top.from).map((r) => r.k).filter((k) => ahead(k) < (top.pie ? 60 : 25)).sort((a, b) => ahead(a) - ahead(b))[0];
+      if (target) top.lat += Math.max(-(top.pie ? 26 : 12) * STEP, Math.min((top.pie ? 26 : 12) * STEP, target.lat - top.lat));
       Object.assign(top, spot(track, top.at, top.lat));
       const victim = racers.find((r, i) => i !== top.from && (r.k.x - top.x) ** 2 + (r.k.z - top.z) ** 2 < 5);
-      if (victim) this.hit(victim.k);
+      if (victim) this.hit(victim.k, top.pie ? effectFor(racers[top.from]!.skins, 'pastel')?.lasts : 1);
       return !victim && top.life > 0;
     });
   }
@@ -162,11 +226,12 @@ export class KartRace implements Match {
     const mine = this.racers[seat];
     return {
       me: seat, nicks: this.nicks, track: this.track.id, laps: this.laps, t: Math.round(this.t), over: this.over,
-      k: this.racers.map(({ k, done }) => [round(k.x), round(k.z), round(k.a, 1000), round(Math.hypot(k.vx, k.vz), 10), (k.boost > 0 ? 1 : 0) + (k.spin > 0 ? 2 : 0) + (k.drift ? 4 : 0) + (done !== null ? 8 : 0), k.run]),
+      k: this.racers.map(({ k, done }) => [round(k.x), round(k.z), round(k.a, 1000), round(Math.hypot(k.vx, k.vz), 10), (k.boost > 0 ? 1 : 0) + (k.spin > 0 ? 2 : 0) + (k.drift ? 4 : 0) + (done !== null ? 8 : 0) + (k.shield > 0 ? 16 : 0) + (k.slow > 0 ? 32 : 0) + (k.rush > 0 ? 64 : 0), k.run]),
       order: this.order(),
       mine: mine ? { ack: mine.ack, kart: mine.k, done: mine.done } : null,
       boxes: this.boxAt.reduce((bits, at, i) => bits | (this.t >= at ? 1 << i : 0), 0),
-      traps: this.traps.map((o) => [o.id, round(o.x), round(o.z)]), tops: this.tops.map((o) => [o.id, round(o.x), round(o.z)]),
+      traps: this.traps.map((o) => [o.id, round(o.x), round(o.z)]), tops: this.tops.filter((o) => !o.pie).map((o) => [o.id, round(o.x), round(o.z)]), bolt: this.bolt, swap: this.swap,
+      pies: this.tops.filter((o) => o.pie).map((o) => [o.id, round(o.x), round(o.z), o.from]), balloons: this.balloons.map((o) => [o.id, round(o.x), round(o.z), o.from]),
     };
   }
   results() {

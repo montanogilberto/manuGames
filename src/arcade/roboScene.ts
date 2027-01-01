@@ -4,6 +4,7 @@ import type { Options } from '../../shared/arcade/protocol.ts';
 import { ARENAS, FOES, PULSE, STOMP } from '../../shared/arcade/robots.ts';
 import { arenaWorld, domes, settingOf, type Domes } from './arenaWorld.ts';
 import { at, dye, join, tube, varnished } from './gfx/shapes.ts';
+import { GIFTS, type Gift } from '../../shared/arcade/robots.ts';
 import { crystal } from './gfx/water.ts';
 import type { Paint } from './looks.ts';
 import { contact, label, type Stage } from './scene.ts';
@@ -215,14 +216,14 @@ export function machines(stage: Stage, air: Domes) {
   boss.g.visible = boss.shade.visible = false;
   g.add(boss.g, boss.shade);
   const waves = air.at.map(() => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), rimMaterial(C.set(0xffffff))); m.visible = false; m.renderOrder = 4; g.add(m); return { m, age: 9, far: PULSE }; });
-  const gifts = [0x57ff8e, 0x5fc8ff].map((color) => Array.from({ length: 4 }, () => { const c = crystal(stage, { size: 0.62, high: 1.15, color }); c.g.visible = false; g.add(c.g); return c; }));
+  const gifts = Object.values(GIFTS).map(({ color }) => Array.from({ length: 4 }, () => { const c = crystal(stage, { size: 0.62, high: 1.15, color }); c.g.visible = false; g.add(c.g); return c; }));
   const pieces: Piece[] = [];
   const hot = new THREE.Color();
   let next = 0;
   return {
     g, boss, bolt, orb, pieces,
     foe(kind: 0 | 1, id: number, x: number, z: number, a: number, speed: number, life: number, flags: number, now: number, grow: number) {
-      const flash = flags & 4 ? hot.setRGB(2, 1.9, 1.8) : life < 0.5 ? hot.setRGB(1, 0.62, 0.55) : null;
+      const flash = flags & 16 ? hot.setRGB(0.5, 1.3, 2.2) : flags & 4 ? hot.setRGB(2, 1.9, 1.8) : life < 0.5 ? hot.setRGB(1, 0.62, 0.55) : null;
       const bob = Math.sin(now / 90 + id * 1.7) * 0.05 * Math.min(1, speed / 3);
       dark.add(x, 0.035, z, 0, 0, 0, 2.6 * grow);
       const fierce = flags & 1 ? 9 : 3.4;
@@ -255,8 +256,8 @@ export function machines(stage: Stage, air: Domes) {
         pieces.push({ x, y: y + Math.random() * 0.6, z, vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: 3 + Math.random() * power, turn: Math.random() * 6, size: size * (0.5 + Math.random()), life: 1.5 + Math.random(), color: new THREE.Color(colors[i % colors.length]) });
       }
     },
-    gifts(all: readonly (readonly [number, number, 0 | 1])[], now: number) {
-      const used = [0, 0];
+    gifts(all: readonly (readonly [number, number, Gift])[], now: number) {
+      const used = gifts.map(() => 0);
       for (const [x, z, kind] of all) { const c = gifts[kind]![used[kind]!++]; if (c) { c.g.visible = true; c.g.position.set(x, 0, z); c.move(now); } }
       gifts.forEach((list, kind) => list.forEach((c, i) => { if (i >= used[kind]!) c.g.visible = false; }));
     },
@@ -296,7 +297,7 @@ export const fill = (options: Options): Fill => {
       m.pose({ x: 4, z: 6, a: 0, vx: 0, vz: 0, down: false, dash: false, fire: false, hit: false, shield: true, joy: false, now: 0, dt: 1 });
       all.foe(0, 1, 2, 3, 0, 0, 1, 0, 0, 1); all.foe(1, 2, 6, 3, 0, 0, 1, 1, 0, 1);
       all.boss.g.visible = all.boss.shade.visible = true; all.boss.pose({ x: 0, z: -9, a: 0, speed: 0, stomp: false, hit: false, angry: false, born: false, now: 0, dt: 1 });
-      all.bolt.add(3, 1, 5, 0, 0, 0, 1); all.orb.add(4, 1, 5, 0, 0, 0, 1); all.burst(3, 1, 4, 4, 1, ['#ffffff']); all.dome(4, 6, new THREE.Color(1, 1, 1)); all.gifts([[7, 7, 0], [1, 7, 1]], 0); all.warn(0, -9, 0.5); all.done(0.1);
+      all.bolt.add(3, 1, 5, 0, 0, 0, 1); all.orb.add(4, 1, 5, 0, 0, 0, 1); all.burst(3, 1, 4, 4, 1, ['#ffffff']); all.dome(4, 6, new THREE.Color(1, 1, 1)); all.gifts([[7, 7, 0], [1, 7, 1], [4, 8, 2], [6, 9, 3], [2, 9, 4]], 0); all.warn(0, -9, 0.5); all.done(0.1);
       stage.camera.position.set(4, 17, 20); stage.camera.lookAt(4, 0, 4);
       stage.scene.add(arenaWorld(stage, id), m.g, m.shade, all.g, label('gmo'));
     },

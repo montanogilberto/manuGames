@@ -1,4 +1,5 @@
 import { smooth } from './land.ts';
+import type { PowersView } from './powers.ts';
 
 /** The park of patinetaGMO and how a skateboard moves in it. The page and the server run the same `skate`. */
 export const STEP = 1 / 60;
@@ -60,6 +61,7 @@ export interface Skater {
   /** Tricks of this combo, and those already kept. */ row: number; tricks: number;
   score: number; best: number; falls: number;
   did: Did; /** Half turns of the last spin. */ halves: number; /** One letter for each trick of this combo, up to two of each: repeating is worth less. */ seen: string;
+  /** Seconds left of each power. */ fast: number; leap: number;
   speed: number; turn: number; power: number;
 }
 /** Steering, push (or brake), jump, and flip of the board. */
@@ -71,6 +73,8 @@ export const FALL_S = 1.2;
 export const HOLD_S = 1.6;
 export const GRAVITY = 14;
 const JUMP = 5.8;
+/** How much more it jumps with the great jump. */
+const LEAP = 1.55;
 /** Radians per second: turning in the air, and how fast the body straightens by itself when nobody turns it. */
 export const SPIN = 5.6;
 const STRAIGHTEN = 3.2;
@@ -78,7 +82,7 @@ const STRAIGHTEN = 3.2;
 export const CROOKED = 1.05;
 
 export function newSkater(place: number, [speed, turn, power]: readonly [number, number, number] = [1, 1, 1]): Skater {
-  return { x: -20 + place * 8, z: 15.5, y: 0, a: Math.PI, v: 0, vy: 0, air: false, turned: 0, trick: 0, back: 0, rail: 0, way: 1, pipe: false, fall: 0, held: 0, chain: 0, times: 0, hold: 0, row: 0, tricks: 0, score: 0, best: 0, falls: 0, did: '', halves: 0, seen: '', speed, turn, power };
+  return { x: -20 + place * 8, z: 15.5, y: 0, a: Math.PI, v: 0, vy: 0, air: false, turned: 0, trick: 0, back: 0, rail: 0, way: 1, pipe: false, fall: 0, held: 0, chain: 0, times: 0, hold: 0, row: 0, tricks: 0, score: 0, best: 0, falls: 0, did: '', halves: 0, seen: '', fast: 0, leap: 0, speed, turn, power };
 }
 /** Keeps the points of the tricks in a row. */
 export function bank(s: Skater): void { const won = Math.round(s.chain) * s.times; s.score += won; s.best = Math.max(s.best, won); s.tricks += s.row; s.chain = s.times = s.hold = s.row = 0; s.seen = ''; }
@@ -90,7 +94,7 @@ export function earn(s: Skater, points: number, did: Did): void {
   if (before < 2) { s.times = Math.min(MOST_TIMES, s.times + 1); if (did !== 'estrella') s.seen += letter; }
   if (did !== 'estrella') s.row++;
 }
-function drop(s: Skater): void { s.fall = FALL_S; s.falls++; s.v = s.vy = 0; s.air = s.pipe = false; s.rail = s.trick = s.turned = s.back = 0; s.chain = s.times = s.hold = s.row = 0; s.seen = ''; }
+export function drop(s: Skater): void { s.fall = FALL_S; s.falls++; s.v = s.vy = 0; s.air = s.pipe = false; s.rail = s.trick = s.turned = s.back = 0; s.chain = s.times = s.hold = s.row = 0; s.seen = ''; }
 /** The half turns of this jump count, and the body ends looking forward or back. */
 function straighten(s: Skater): number {
   const halves = Math.round(s.turned / Math.PI);
@@ -109,6 +113,8 @@ export function skate(s: Skater, [steer, push, jump, flip]: SkateInput, park: Pa
   const pressed = jump === 1 && !(s.held & 1);
   const kick = flip === 1 && !(s.held & 2);
   s.held = jump + flip * 2;
+  s.fast = Math.max(0, s.fast - STEP); s.leap = Math.max(0, s.leap - STEP);
+  const spring = JUMP * s.power * (s.leap > 0 ? LEAP : 1);
   if (s.fall > 0) { s.fall = Math.max(0, s.fall - STEP); s.y = ground(park, s.x, s.z); return; }
   const [mx, mz] = [PARK.x - 0.3, PARK.z - 0.3];
 
@@ -118,13 +124,13 @@ export function skate(s: Skater, [steer, push, jump, flip]: SkateInput, park: Pa
     const next = t + s.way * s.v * STEP;
     s.chain += 170 * s.power * STEP; s.hold = HOLD_S;
     s.x = r.x0 + ux * next; s.z = r.z0 + uz * next; s.y = r.h;
-    if (pressed || next < 0 || next > long) { s.rail = 0; leave(s, pressed ? JUMP * s.power : 1.2); }
+    if (pressed || next < 0 || next > long) { s.rail = 0; leave(s, pressed ? spring : 1.2); }
     return;
   }
 
   if (!s.air) {
-    const max = 11.5 * s.speed;
-    if (push > 0 && s.v < max) s.v += 8.5 * (1 - (s.v / max) * 0.6) * STEP; else s.v *= 1 - 0.16 * STEP;
+    const max = 11.5 * s.speed * (s.fast > 0 ? 1.4 : 1);
+    if (push > 0 && s.v < max) s.v += (s.fast > 0 ? 18 : 8.5) * (1 - (s.v / max) * 0.6) * STEP; else s.v *= 1 - 0.16 * STEP;
     if (push < 0) s.v = Math.max(0, s.v - 12 * STEP);
     s.a -= steer * 2.7 * s.turn * Math.min(1, s.v / 2.5) * STEP;
     const [fx, fz] = [Math.sin(s.a), Math.cos(s.a)];
@@ -149,7 +155,7 @@ export function skate(s: Skater, [steer, push, jump, flip]: SkateInput, park: Pa
     s.x = nx; s.z = nz;
     const y = ground(park, s.x, s.z);
     const climb = (y - s.y) / STEP;
-    if (pressed) leave(s, within(climb, 5) * 0.6 * (climb > 0 ? 1 : 0) + JUMP * s.power);
+    if (pressed) leave(s, within(climb, 5) * 0.6 * (climb > 0 ? 1 : 0) + spring);
     // The ground goes away faster than it would fall: a hump is also a ramp.
     else if (s.vy > 2.2 && climb < s.vy - GRAVITY * STEP) leave(s, Math.min(6.5, s.vy));
     else {
@@ -193,5 +199,7 @@ export interface SkateView {
   /** x, y, z, where it goes, how much more the body has turned, flip of the board or of the fall (0 to 1), marks (1 air, 2 fall, 4 rail, 8 push), speed. */ k: [number, number, number, number, number, number, number, number][];
   score: number[]; /** Points in the air, by how much. */ chain: [number, number][];
   mine: { ack: number; skater: Skater } | null; /** One bit for each star that is there. */ stars: number; over: boolean;
+  /** The last shove: its number, who, and whom (or -1). */ shove: [number, number, number] | null;
+  /** null when it is played without them. */ powers: PowersView | null;
 }
-export type SkateAct = { n: number; i: SkateInput[] };
+export type SkateAct = { n: number; i: SkateInput[] } | { power: true } | { attack: true };
