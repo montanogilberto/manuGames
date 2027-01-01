@@ -24,6 +24,10 @@ Agrega una entrada a `GAMES` en [`src/games.ts`](src/games.ts) y su portada en `
 
 Los juegos se abren como página completa porque sus servidores no permiten mostrarse dentro de otra (`X-Frame-Options: DENY`).
 
+## Juegos en Roblox
+
+kartGMO y patinetaGMO también tienen versión para Roblox, en [`roblox/`](roblox). No es parte de la página: se arma y se publica aparte.
+
 ## Juegos dentro de manuGames
 
 kartGMO, golGMO, basketGMO, avionesGMO, pajarosGMO, biciGMO, motoGMO, patinetaGMO, roboGMO, bloquesGMO y mesaGMO (lotería, memorama y damas) viven aquí mismo, en la página `/jugar/`. Se publican junto con el menú y no necesitan otro servidor. El 3D (three.js) solo se descarga al abrir un juego que lo usa.
