@@ -17,7 +17,8 @@ local function finite(v: unknown): boolean
 end
 
 -- `n` es el número del último paso de `steps`. `low` es lo mínimo que acepta el segundo botón.
-function Inputs.push(q: Queue, t: number, n: unknown, steps: unknown, low: number)
+-- Un juego con otros botones los revisa con `clean`, que regresa nil si no sirven.
+function Inputs.push(q: Queue, t: number, n: unknown, steps: unknown, low: number, clean: (({ unknown }) -> { number }?)?)
 	if not finite(n) or type(steps) ~= "table" then
 		return
 	end
@@ -33,6 +34,14 @@ function Inputs.push(q: Queue, t: number, n: unknown, steps: unknown, low: numbe
 			continue
 		end
 		local r = raw :: { unknown }
+		if clean then
+			local input = clean(r)
+			if input then
+				q.got = number
+				table.insert(q.list, { n = number, input = input })
+			end
+			continue
+		end
 		if not finite(r[1]) then
 			continue
 		end

@@ -79,13 +79,16 @@ local function voting(m: Any)
 			ring.Parent = card
 		end
 		Hud.outline(Hud.text(card, C, { 0.5, 0.5, 0, -22 }, 250, 60, o.name, 42, nil, nil, true), 3)
+		if o.sub then
+			Hud.text(card, C, { 0.5, 0.5, 0, 14 }, 250, 26, o.sub, 18)
+		end
 		local n = m.votes[o.id]
 		Hud.text(card, C, { 0.5, 0.5, 0, 50 }, 250, 30, if mine then `✓ {n} {if n == 1 then "voto" else "votos"}` elseif n > 0 then `{n} {if n == 1 then "voto" else "votos"}` else "Votar", 24)
 		card.Activated:Connect(function()
 			Remotes.Vote:FireServer(o.id)
 		end)
 	end
-	clock, clockText = Hud.text(all, Vector2.new(0.5, 1), { 0.5, 1, 0, -60 }, 700, 40, "", 28), `La {Config.verb} empieza en %d`
+	clock, clockText = Hud.text(all, Vector2.new(0.5, 1), { 0.5, 1, 0, -60 }, 700, 40, "", 28), `{if Config.verb == "partido" then "El" else "La"} {Config.verb} empieza en %d`
 	Hud.outline(clock :: TextLabel, 3)
 end
 
@@ -123,7 +126,7 @@ local function finished(m: Any)
 		local line = Hud.frame(panel, T, { 0.5, 0, 0, 72 + (i - 1) * 54 }, 580, 48, if mine then Hud.GOLD else Color3.new(1, 1, 1), if mine then 0.7 else 0.93, 10)
 		local W, L, R = Vector2.new(0, 0.5), Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
 		Hud.text(line, W, { 0, 0.5, 14, 0 }, 40, 40, tostring(row.place), 26, L, if row.place == 1 then Hud.GOLD else nil, true)
-		Hud.frame(line, W, { 0, 0.5, 54, 0 }, 14, 28, Geo.COLORS[row.seat], 0, 5)
+		Hud.frame(line, W, { 0, 0.5, 54, 0 }, 14, 28, if row.team then Geo.TEAMS[row.team + 1] else Geo.COLORS[row.seat], 0, 5)
 		local nick = Hud.text(line, W, { 0, 0.5, 80, 0 }, 270, 40, row.nick, 22, L)
 		nick.TextTruncate = Enum.TextTruncate.AtEnd
 		Hud.text(line, Vector2.new(1, 0.5), { 1, 0.5, -16, 0 }, 210, 40, row.note, 20, R)

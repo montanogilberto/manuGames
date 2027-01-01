@@ -1,6 +1,8 @@
 --!strict
--- Las pistas de kartGMO, hechas con piezas a partir de los mismos puntos que usan las reglas.
-local Rules = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Rules"))
+-- Las pistas de kartGMO, que también usan biciGMO y motoGMO, hechas con piezas a partir de los mismos puntos que usan las reglas.
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Rules = require(Shared:WaitForChild("Rules"))
 local Geo = require(script.Parent.Geo)
 local Stage = require(script.Parent.Stage)
 local World = {}
@@ -160,7 +162,7 @@ function World.build(id: string): any
 		Geo.box(folder, 0.8, 8, 0.8, start * CFrame.new(s * (wall + 1), 4, 0.5), rgb("e63b32"))
 		Geo.box(folder, 1.6, 0.6, 1.6, start * CFrame.new(s * (wall + 1), 0.3, 0.5), rgb("20242b"))
 	end
-	Geo.sign(folder, "🏁  kartGMO  🏁", wall * 2 + 2, 2.2, start * CFrame.new(0, 7.2, 0.5), rgb("20242b"), rgb("ffd24a"))
+	Geo.sign(folder, `🏁  {Config.name}  🏁`, wall * 2 + 2, 2.2, start * CFrame.new(0, 7.2, 0.5), rgb("20242b"), rgb("ffd24a"))
 
 	-- Impulsos: tres flechas de luz.
 	for _, pad in track.pads do

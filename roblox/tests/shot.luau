@@ -1,5 +1,5 @@
 -- Guarda lo que vería una persona en ciertos momentos, para dibujarlo con tests/shot.cjs:
--- lune run tests/shot.luau <lugar.rbxl> <kart|skate> <mapa> <salida.json> <segundos,segundos...>
+-- lune run tests/shot.luau <lugar.rbxl> <juego> <mapa> <salida.json> <segundos,segundos...>
 local fs = require("@lune/fs")
 local process = require("@lune/process")
 local serde = require("@lune/serde")
@@ -11,20 +11,36 @@ local world = Fake.new(place)
 if process.args[6] ~= "vote" then
 	for _, o in place:load("ReplicatedStorage.Shared.Config").maps do
 		if o.id == map then
-			world:only({ id = o.id, name = o.name })
+			world:only(o)
 		end
 	end
 end
 local ana = world:join("Ana", 1, process.args[6] == "touch")
-local Kart = name == "kart" and place:load("ReplicatedStorage.Shared.Rules")
+local BALL = name == "gol" or name == "basket"
+local Kart = name ~= "skate" and name ~= "robo" and not BALL and place:load("ReplicatedStorage.Shared.Rules")
 -- Ana sabe jugar un poco.
 function world.each()
 	local match = world:match()
 	if not match then
 		return
 	end
-	local s = match:mine(1).state
 	ana.keys = { Up = true }
+	if BALL then
+		-- Va al balón; cuando lo tiene, al otro lado, y tira.
+		local p, b, has = match.players[1], match.ball, match.own == 1
+		local dx, dz = if has then 1 else b.x - p.x, if has then 0 else b.z - p.z
+		local t = world.tick % 130
+		ana.keys = { Right = dx > 0.3 or nil, Left = dx < -0.3 or nil, Down = dz > 0.3 or nil, Up = dz < -0.3 or nil, Space = has and t < 40 or nil }
+		return
+	end
+	if name == "robo" then
+		-- Da vueltas y dispara hacia adelante.
+		local turn = world.tick // 70 % 4
+		ana.keys = { Up = turn == 0 or nil, Right = turn == 1 or nil, Down = turn == 2 or nil, Left = turn == 3 or nil }
+		ana.click = true
+		return
+	end
+	local s = match:mine(1).state
 	if Kart then
 		local goal = Kart.spot(match.track, s.at + 9, 0)
 		local off = Kart.turnTo(s.a, math.atan2(goal.x - s.x, goal.z - s.z))

@@ -1,0 +1,40 @@
+{
+  "name": "motoGMO",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": { "$className": "Workspace", "$properties": { "StreamingEnabled": false } },
+    "Players": { "$className": "Players", "$properties": { "CharacterAutoLoads": false } },
+    "Lighting": { "$className": "Lighting", "$properties": { "Technology": "Future" } },
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": { "$className": "Folder", "Config": { "$path": "moto/Config.luau" }, "Rules": { "$path": "ride/Rules.luau" },
+        "Kart": { "$path": "kart/Rules.luau" } },
+      "Remotes": {
+        "$className": "Folder",
+        "Round": { "$className": "RemoteEvent" }, "State": { "$className": "RemoteEvent" }, "Act": { "$className": "RemoteEvent" },
+        "Vote": { "$className": "RemoteEvent" }, "Ready": { "$className": "RemoteEvent" }
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Game": {
+        "$className": "Folder", "Main": { "$path": "core/server/Main.server.luau" }, "Inputs": { "$path": "core/server/Inputs.luau" },
+        "Saves": { "$path": "core/server/Saves.luau" }, "Match": { "$path": "ride/Match.luau" }
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "PlayerModule": { "$path": "core/client/PlayerModule.luau" }, "PlayerScriptsLoader": { "$path": "core/client/PlayerScriptsLoader.client.luau" },
+        "Game": {
+          "$className": "Folder", "Main": { "$path": "core/client/Main.client.luau" }, "Geo": { "$path": "core/client/Geo.luau" },
+          "Stage": { "$path": "core/client/Stage.luau" }, "Hud": { "$path": "core/client/Hud.luau" }, "Controls": { "$path": "core/client/Controls.luau" },
+          "Predict": { "$path": "core/client/Predict.luau" }, "Sounds": { "$path": "core/client/Sounds.luau" },
+          "Play": { "$path": "ride/client/Play.luau" }, "World": { "$path": "ride/client/World.luau" }, "Model": { "$path": "ride/client/Model.luau" },
+          "Person": { "$path": "core/client/Person.luau" }, "Road": { "$path": "kart/client/World.luau" }
+        }
+      }
+    }
+  }
+}
