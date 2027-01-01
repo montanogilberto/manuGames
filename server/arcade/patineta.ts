@@ -1,4 +1,6 @@
-import { along, bank, CROOKED, earn, FALL_S, FLIP_S, GRAVITY, ground, newSkater, PARK, PARKS, skate, SEND_EVERY, SKATERS, SPIN, START_MS, STEP, STILL, type Park, type Rail, type SkateInput, type Skater, type SkateView } from '../../shared/arcade/skate.ts';
+import type { EffectId } from '../../shared/arcade/effects.ts';
+import { along, bank, CROOKED, drop, earn, FALL_S, FLIP_S, GRAVITY, ground, newSkater, PARK, PARKS, skate, SEND_EVERY, SKATERS, SPIN, START_MS, STEP, STILL, type Park, type Rail, type SkateInput, type Skater, type SkateView } from '../../shared/arcade/skate.ts';
+import { Powers } from './powers.ts';
 import type { Kind, Match, Outcome } from './rooms.ts';
 
 const STEP_MS = STEP * 1000;
@@ -8,12 +10,15 @@ const QUEUE = 40;
 const SILENT_MS = 350;
 const STAR_MS = 9000;
 const STAR_POINTS = 150;
+/** A shove: meters that it reaches, milliseconds until the next one, peace for whoever fell, and its points. */
+const SHOVE = { reach: 2.6, rest: 2500, peace: 4500, points: 100 };
 
 /** What the computer is after: a rail (from which end), or a place. */
 type Goal = { rail: Rail; way: 1 | -1; lined: boolean; until: number } | { rail: null; x: number; z: number; until: number };
 interface Rider {
   s: Skater; bot: boolean; queue: { n: number; input: SkateInput }[]; got: number; ack: number; credit: number; heardAt: number; pushing: boolean;
   goal: Goal | null; /** For this jump: radians to turn, flips left, and whether it goes wrong. */ plan: { turn: number; flips: number; wrong: boolean } | null; hopAt: number;
+  /** When it may shove again, and until when nobody can make it fall. */ shoveAt: number; safeAt: number;
 }
 
 const round = (v: number, k = 100) => Math.round(v * k) / k;
@@ -30,15 +35,19 @@ export class SkateJam implements Match {
   private readonly ends: number;
   private t = -START_MS;
   private over = false;
-  constructor(nicks: string[], people: number, park: string, minutes: number, skill = 0.5, random: () => number = Math.random) {
+  readonly powers: Powers | null;
+  private shoved: SkateView['shove'] = null;
+  constructor(nicks: string[], people: number, park: string, minutes: number, skill = 0.5, random: () => number = Math.random, powers = false) {
     this.nicks = nicks; this.id = park; this.park = PARKS[park]!; this.random = random; this.ends = minutes * 60_000;
     this.skill = Math.max(0, Math.min(1, skill));
     this.starAt = this.park.stars.map(() => 0);
-    this.riders = nicks.map((_, i) => ({ s: newSkater(i), bot: i >= people, queue: [], got: 0, ack: 0, credit: 0, heardAt: 0, pushing: false, goal: null, plan: null, hopAt: 0 }));
+    this.riders = nicks.map((_, i) => ({ s: newSkater(i), bot: i >= people, queue: [], got: 0, ack: 0, credit: 0, heardAt: 0, pushing: false, goal: null, plan: null, hopAt: 0, shoveAt: 0, safeAt: 3000 }));
+    this.powers = powers ? new Powers(['rayo', 'salto', 'hielo'], nicks.length, { x: PARK.x - 7, z: PARK.z - 7, reach: 1.7 }, random) : null;
   }
 
-  act(seat: number, { n, i }: Record<string, unknown>): void {
+  act(seat: number, { n, i, power, attack }: Record<string, unknown>): void {
     const r = this.riders[seat]!;
+    if (!r.bot && !this.over && this.t >= 0) { if (power === true) this.power(seat); if (attack === true) this.shove(seat); }
     if (r.bot || this.over || !Number.isSafeInteger(n) || !Array.isArray(i) || i.length > QUEUE) return;
     r.heardAt = this.t;
     const first = (n as number) - i.length + 1;
@@ -56,6 +65,37 @@ export class SkateJam implements Match {
     const r = this.riders[seat]!;
     // A page that comes back keeps counting its steps from `ack`.
     r.bot = on; r.queue = []; r.ack = r.got; r.heardAt = this.t; r.goal = r.plan = null;
+  }
+
+  gift(seat: number, skins: readonly EffectId[]): void { this.powers?.gift(seat, skins); }
+  private bodies() { return this.riders.map(({ s, bot }, team) => ({ x: s.x, z: s.z, team, bot })); }
+  private power(i: number): void {
+    const seat = this.powers?.seats[i];
+    const { s } = this.riders[i]!;
+    if (!seat?.has || s.fall > 0) return;
+    const kind = seat.has;
+    const victim = this.powers!.use(i, this.bodies());
+    if (kind === 'rayo') s.fast = seat.fast; else if (kind === 'salto') s.leap = seat.leap; else if (victim >= 0) this.topple(victim);
+  }
+  /** Slips and falls, unless it has just stood up. */
+  private topple(i: number): boolean {
+    const r = this.riders[i]!;
+    if (r.s.fall > 0 || this.t < r.safeAt || this.powers?.safe(i)) return false;
+    drop(r.s); r.safeAt = this.t + SHOVE.peace;
+    return true;
+  }
+  /** A push forward: whoever is next to it falls. */
+  private shove(i: number): void {
+    const r = this.riders[i]!;
+    const { s } = r;
+    if (this.t < r.shoveAt || s.fall > 0) return;
+    r.shoveAt = this.t + SHOVE.rest;
+    if (!s.air && !s.rail) s.v = Math.min(14, s.v + 3);
+    const far = (o: Skater) => Math.hypot(o.x - s.x, o.z - s.z) + (Math.abs(o.y - s.y) > 1.2 ? 99 : 0);
+    let who = -1;
+    for (const [o, { s: other }] of this.riders.entries()) if (o !== i && far(other) < (who < 0 ? SHOVE.reach : far(this.riders[who]!.s))) who = o;
+    if (who >= 0 && this.topple(who)) s.score += SHOVE.points; else who = -1;
+    this.shoved = [(this.shoved?.[0] ?? 0) + 1, i, who];
   }
 
   private choose({ s }: Rider): Goal {
@@ -157,6 +197,12 @@ export class SkateJam implements Match {
       while (r.queue.length && r.credit >= 1 && used < 4) { const { n, input } = r.queue.shift()!; this.go(r, input); r.ack = n; r.credit--; used++; }
       if (!used && this.t - r.heardAt > SILENT_MS) { this.go(r, STILL); r.credit = 0; }
     }
+    if (this.powers) {
+      const bodies = this.bodies();
+      this.powers.step(STEP, bodies);
+      for (const [i, r] of this.riders.entries()) if (r.bot && this.powers.wants(i, this.random() < 0.01)) this.power(i);
+      for (const [i, r] of this.riders.entries()) if (r.bot && this.t > r.shoveAt && this.random() < 0.004 + this.skill * 0.006 && bodies.some((o, j) => j !== i && Math.hypot(o.x - r.s.x, o.z - r.s.z) < SHOVE.reach)) this.shove(i);
+    }
     if (this.t < this.ends) return;
     // What is on the way counts, unless it was already on the floor.
     for (const { s } of this.riders) bank(s);
@@ -171,6 +217,7 @@ export class SkateJam implements Match {
       score: this.riders.map(({ s }) => s.score), chain: this.riders.map(({ s }) => [Math.round(s.chain), s.times]),
       mine: mine ? { ack: mine.ack, skater: mine.s } : null,
       stars: this.starAt.reduce((bits, at, i) => bits | (this.t >= at ? 1 << i : 0), 0),
+      shove: this.shoved, powers: this.powers?.view(seat) ?? null,
     };
   }
   results(): Outcome[] | null {
@@ -185,5 +232,5 @@ export const patineta: Kind = {
   max: () => SKATERS,
   seats: (o, people) => (o.bots === 'si' ? SKATERS : people),
   place: (o) => `Parque ${PARKS[o.park!]!.name}`,
-  create: (nicks, people, o, skill) => new SkateJam(nicks, people, o.park!, Number(o.minutes), skill),
+  create: (nicks, people, o, skill) => new SkateJam(nicks, people, o.park!, Number(o.minutes), skill, Math.random, o.powers !== 'no'),
 };

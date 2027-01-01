@@ -6,6 +6,9 @@ mkdir -p build
 games=("$@")
 [[ $# -gt 0 ]] || games=(kart skate gol basket bici moto robo)
 for game in "${games[@]}"; do rojo build "$game.project.json" -o "build/$game.rbxl"; done
+# Las reglas web de golGMO, basketGMO y roboGMO tal como estaban cuando se pasaron a Roblox.
+rm -rf build/antes && mkdir build/antes
+(cd .. && git archive f693a82 server/arcade shared) | tar -x -C build/antes
 node --experimental-strip-types --no-warnings tests/golden.ts build
 # Cada parte por separado y todas a la vez.
 pids=()

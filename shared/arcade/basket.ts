@@ -1,3 +1,5 @@
+import type { PowersView } from './powers.ts';
+
 /** Court and messages of basketGMO. Units are meters, with the center of the court at 0,0. Team 0 attacks to the right. */
 export const COURT = { x: 14, z: 7.6, /** Where the ball bounces back. */ fenceX: 15.5, fenceZ: 8.9 };
 /** Center of the ring, its size, and the board behind it. */
@@ -17,6 +19,8 @@ export const GREEN = 0.76;
 export const FEINT = 0.2;
 /** Closer than this there is no bar: it goes up to the ring at once. */
 export const CLOSE = 2.7;
+/** The same, with the power of the great jump. */
+export const LEAP_FROM = 6;
 /** Seconds to shoot. */
 export const SHOT_CLOCK = 20;
 
@@ -37,6 +41,8 @@ export interface BasketView {
   /** Whole seconds left to shoot. */ clock: number;
   /** The last thing worth saying: its number, what, and who did it, or -1. */ call: [n: number, what: Call, who: number] | null;
   /** They grow with every pass or shot, and every time the ball touches the ring or the board. For the sounds. */ thrown: number; rim: number;
+  /** The last slap at the ball: its number, and who. */ slap: [n: number, who: number] | null;
+  /** null when it is played without them. */ powers: PowersView | null;
 }
 /** Direction of the stick from -1 to 1. `shoot` is whether the button is down; `pass`, that it was just pressed. */
-export type BasketAct = { x: number; z: number; shoot: boolean; pass?: boolean };
+export type BasketAct = { x: number; z: number; shoot: boolean; pass?: boolean; power?: boolean; /** Slaps at the ball of a rival. */ attack?: boolean };

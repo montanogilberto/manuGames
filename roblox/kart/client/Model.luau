@@ -6,10 +6,11 @@ Model.__index = Model
 
 local rgb = Color3.fromHex
 local M = Enum.Material
+local RAINBOW = { rgb("ff4d6d"), rgb("ffb02e"), rgb("ffe14d"), rgb("4ddf7a"), rgb("38a8ff"), rgb("b06bff") }
 local WHEELS = { { 0.88, 1, true }, { -0.88, 1, true }, { 0.9, -0.95, false }, { -0.9, -0.95, false } }
 
 export type Kart = typeof(setmetatable({} :: {
-	rig: Geo.Rig, flames: { BasePart }, smoke: ParticleEmitter, spark: ParticleEmitter, roll: number, lean: number, whirl: number, label: TextLabel?,
+	rig: Geo.Rig, flames: { BasePart }, smoke: ParticleEmitter, spark: ParticleEmitter, bubble: BasePart, zap: ParticleEmitter, hue: number, roll: number, lean: number, whirl: number, label: TextLabel?,
 }, Model))
 
 function Model.new(parent: Instance, seat: number, nick: string?, dust: Color3): Kart
@@ -69,15 +70,18 @@ function Model.new(parent: Instance, seat: number, nick: string?, dust: Color3):
 	-- Humo y chispas salen de atrás, a la altura del piso.
 	local tail = box("body", 1.6, 0.1, 0.1, at(0, 0.2, -1), dark)
 	tail.Transparency = 1
+	-- La burbuja del escudo, y las chispas de quien recibió un rayo.
+	local bubble = ball("body", 4.2, 3.6, 4.6, at(0, 0.9, 0), rgb("7fdcff"), M.ForceField)
+	bubble.Transparency = 1
 	local label: TextLabel? = nil
 	if nick then
 		Geo.nick(floor, nick, 2.9)
 		label = floor:FindFirstChildWhichIsA("TextLabel", true)
 	end
-	return setmetatable({ rig = rig, flames = flames, smoke = Geo.puffs(tail, false, dust), spark = Geo.puffs(tail, true, rgb("3aa6ff")), roll = 0, lean = 0, whirl = 0, label = label }, Model)
+	return setmetatable({ rig = rig, flames = flames, smoke = Geo.puffs(tail, false, dust), spark = Geo.puffs(tail, true, rgb("3aa6ff")), bubble = bubble, zap = Geo.puffs(bubble, true, rgb("ffe14d")), hue = 0, roll = 0, lean = 0, whirl = 0, label = label }, Model)
 end
 
-export type Doing = { steer: number, speed: number, boost: boolean, spin: boolean, drift: boolean, grass: boolean, charge: number }
+export type Doing = { steer: number, speed: number, boost: boolean, spin: boolean, drift: boolean, grass: boolean, charge: number, shield: boolean, slow: boolean, rush: boolean }
 function Model.pose(self: Kart, x: number, z: number, a: number, how: Doing, dt: number)
 	local ease = 1 - math.exp(-10 * dt)
 	self.lean += ((if how.drift then how.steer * 0.13 else how.steer * 0.05) - self.lean) * ease
@@ -96,12 +100,21 @@ function Model.pose(self: Kart, x: number, z: number, a: number, how: Doing, dt:
 	end
 	self.rig:flush()
 	for _, flame in self.flames do
-		flame.Transparency = if how.boost then 0.1 + math.random() * 0.3 else 1
+		flame.Transparency = if how.boost or how.rush then 0.1 + math.random() * 0.3 else 1
 	end
+	if how.rush or self.hue > 0 then
+		-- Con la súper velocidad el fuego es un arcoíris; al terminar vuelve a su color.
+		self.hue = if how.rush then self.hue + dt * 12 else 0
+		for i, flame in self.flames do
+			flame.Color = if how.rush then RAINBOW[(math.floor(self.hue) + i) % #RAINBOW + 1] else rgb("ff9a2e")
+		end
+	end
+	self.bubble.Transparency = if how.shield then 0.35 else 1
+	self.zap.Rate = if how.slow then 50 else 0
 	self.smoke.Rate = if how.speed > 6 and (how.spin or how.drift or how.grass) then 35 else 0
 	-- El color dice cuánto turbo ganó el derrape.
-	self.spark.Rate = if how.charge > 0.7 then 45 else 0
-	self.spark.Color = ColorSequence.new(if how.charge > 1.5 then rgb("ff7a18") else rgb("3aa6ff"))
+	self.spark.Rate = if how.rush then 90 elseif how.charge > 0.7 then 45 else 0
+	self.spark.Color = ColorSequence.new(if how.rush then RAINBOW[math.floor(self.hue) % #RAINBOW + 1] elseif how.charge > 1.5 then rgb("ff7a18") else rgb("3aa6ff"))
 end
 
 function Model.trap(parent: Instance, x: number, z: number): Model
@@ -119,6 +132,25 @@ function Model.top(parent: Instance): Geo.Rig
 	rig:add("body", Geo.ball(rig.model, 0.5, 1, 0.5, CFrame.new(0, 0.5, 0), rgb("8b5a2b"), M.Wood))
 	rig:add("body", Geo.cylinder(rig.model, 0.09, 0.6, CFrame.new(0, 1.45, 0), rgb("8b5a2b"), M.Wood))
 	rig:add("body", Geo.box(rig.model, 1.6, 0.12, 0.2, CFrame.new(0, 0.87, 0), rgb("ffffff"), M.Neon))
+	return rig
+end
+-- Un pastel de crema que vuela.
+function Model.pie(parent: Instance): Geo.Rig
+	local rig = Geo.rig(parent)
+	rig:add("body", Geo.cylinder(rig.model, 0.85, 0.34, CFrame.new(0, 1.05, 0), rgb("d99a4e")))
+	rig:add("body", Geo.ball(rig.model, 1.5, 0.8, 1.5, CFrame.new(0, 1.25, 0), rgb("fff6e6")))
+	rig:add("body", Geo.ball(rig.model, 0.4, 0.4, 0.4, CFrame.new(0, 1.7, 0), rgb("e8203a")))
+	rig:add("body", Geo.ball(rig.model, 0.3, 0.3, 0.3, CFrame.new(0.45, 1.5, 0), rgb("ffffff")))
+	return rig
+end
+-- Un globo de agua, y el círculo donde va a caer.
+function Model.balloon(parent: Instance, x: number, z: number, reach: number): Geo.Rig
+	local rig = Geo.rig(parent)
+	rig:add("ball", Geo.ball(rig.model, 1.7, 1.9, 1.7, CFrame.identity, rgb("38a8ff"), M.Glass))
+	rig:add("ball", Geo.ball(rig.model, 0.35, 0.3, 0.35, CFrame.new(0, -1, 0), rgb("1f7fd0")))
+	local floor = rig:add("floor", Geo.cylinder(rig.model, reach, 0.06, CFrame.identity, rgb("38a8ff"), M.Neon))
+	floor.Transparency = 0.65
+	rig.at.floor = CFrame.new(x, 0.08, z)
 	return rig
 end
 

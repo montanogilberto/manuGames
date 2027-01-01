@@ -14,7 +14,11 @@ local Play = {}
 Play.__index = Play
 Play.HELP = if Controls.TOUCH then "El kart acelera solo · Derrapa en las curvas y suelta para ganar turbo" else "Flechas o WASD · Espacio: derrapar (suelta para ganar turbo) · E: usar objeto"
 
-local ITEM: { [string]: { string } } = { turbo = { "🔥", "Turbo" }, aguacate = { "🥑", "Aguacate" }, trompo = { "🌀", "Trompo" } }
+local ITEM: { [string]: { string } } = {
+	turbo = { "🔥", "Turbo" }, aguacate = { "🥑", "Aguacate" }, trompo = { "🌀", "Trompo" },
+	escudo = { "🛡️", "Escudo" }, rayo = { "⚡", "Rayo" }, triple = { "🔥", "Turbo × 3" }, doble = { "🔥", "Turbo × 2" }, super = { "🌈", "Súper velocidad" },
+	cambio = { "🔀", "Cambio de lugar" }, pastel = { "🥧", "Pastel volador" }, globo = { "🎈", "Globo de agua" },
+}
 local LAPS = 3
 local function clock(ms: number): string
 	local s = math.floor(ms / 1000)
@@ -40,7 +44,8 @@ function Play.new(world: any, map: string, seat: number, nicks: { string }, send
 	local note = Hud.text(card, TL, { 0, 0, 18, 80 }, 230, 22, "", 15, L)
 	local slot = Hud.frame(hud, TR, { 1, 0, -20, 16 }, 120, 112)
 	local icon = Hud.text(slot, T, { 0.5, 0, 0, 8 }, 110, 66, "", 54)
-	local what = Hud.text(slot, T, { 0.5, 0, 0, 80 }, 116, 22, "", 16)
+	local what = Hud.text(slot, T, { 0.5, 0, 0, 74 }, 114, 34, "", 14)
+	what.TextWrapped = true
 	local big = Hud.text(hud, C, { 0.5, 0.3, 0, 0 }, 1000, 130, "", 100, nil, Hud.GOLD, true)
 	Hud.outline(big, 6)
 	if seat > 0 then
@@ -49,7 +54,7 @@ function Play.new(world: any, map: string, seat: number, nicks: { string }, send
 
 	local self: any = setmetatable({
 		world = world, track = track, seat = seat, folder = folder, models = models, hud = hud, send = send, view = nil, done = nil, over = false,
-		line = Predict.line(), steer = 0, heading = nil, traps = {}, tops = {}, was = {}, shake = 0, wide = 70, seen = 0, count = nil, spin = 0,
+		line = Predict.line(), steer = 0, heading = nil, traps = {}, tops = {}, pies = {}, balloons = {}, cry = Hud.cry(hud), was = {}, shake = 0, wide = 70, seen = 0, count = nil, spin = 0,
 	}, Play)
 	self.mine = Predict.mine({ "x", "z", "a" }, 12, function(state: any, input)
 		Rules.drive(state, input, track)
@@ -70,6 +75,51 @@ function Play.names(self: any, nicks: { string })
 	for i, m in self.models do
 		if m.label then
 			m.label.Text = nicks[i]
+		end
+	end
+end
+
+-- Lo que hicieron los poderes desde la noticia anterior: sonidos y avisos.
+local function news(self: any, old: any, view: any)
+	local seat = self.seat
+	if view.bolt and (not old.bolt or old.bolt[1] ~= view.bolt[1]) then
+		Sounds.play("ping", 0.3, 0.5)
+		if view.bolt[2] == seat then
+			self.cry("¡Rayo para todos!")
+		end
+	end
+	if view.swap and (not old.swap or old.swap[1] ~= view.swap[1]) then
+		local _, who, whom = table.unpack(view.swap)
+		for _, i in { who, whom } do
+			Geo.burst(self.folder, view.k[i][1], 1.2, view.k[i][2], Color3.fromHex("c58bff"), 40)
+		end
+		if who == seat or whom == seat then
+			self.cry(if who == seat then "¡Cambio de lugar!" else "¡Te cambiaron de lugar!")
+			Sounds.good()
+		end
+	end
+	for i, k in view.k do
+		local was, now = old.k[i][5], k[5]
+		local function starts(bit: number): boolean
+			return bit32.btest(now, bit) and not bit32.btest(was, bit)
+		end
+		if starts(32) then
+			Geo.burst(self.folder, k[1], 2, k[2], Color3.fromHex("ffe14d"), 30)
+		end
+		if bit32.btest(was, 16) and not bit32.btest(now, 16) then
+			Geo.burst(self.folder, k[1], 1.2, k[2], Color3.fromHex("7fdcff"), 24)
+		end
+		if i == seat then
+			if starts(32) then
+				self.cry("¡Zaz! Te cayó un rayo")
+				self.shake = 0.6
+			elseif starts(64) then
+				self.cry("¡Súper velocidad!")
+				Sounds.good()
+			elseif starts(16) then
+				self.cry("¡Escudo!")
+				Sounds.play("ping", 1.1, 0.35)
+			end
 		end
 	end
 end
@@ -107,6 +157,9 @@ function Play.receive(self: any, view: any, mine: any)
 			Sounds.good()
 		end
 	end
+	if self.view then
+		news(self, self.view, view)
+	end
 	local item = if mine then mine.state.item else ""
 	self.item = item
 	self.view = view
@@ -117,7 +170,7 @@ function Play.receive(self: any, view: any, mine: any)
 		item,
 		if count > 3 then "¡Prepárate!" elseif count > 0 then tostring(count) elseif view.t < 900 then "¡Arranca!" elseif self.done and not view.over then "¡Meta!" elseif wrong then "¡Da la vuelta!" else ""
 	)
-	-- Aguacates y trompos que aparecen y desaparecen, por su número.
+	-- Aguacates, trompos, pasteles y globos que aparecen y desaparecen, por su número.
 	local now = {}
 	for _, o in view.traps do
 		now[o[1]] = true
@@ -129,6 +182,34 @@ function Play.receive(self: any, view: any, mine: any)
 		now[o[1]] = true
 		if not self.tops[o[1]] then
 			self.tops[o[1]] = Model.top(self.folder)
+		end
+	end
+	for _, o in view.pies do
+		now[o[1]] = true
+		if not self.pies[o[1]] then
+			self.pies[o[1]] = Model.pie(self.folder)
+		end
+	end
+	for _, o in view.balloons do
+		now[o[1]] = true
+		if not self.balloons[o[1]] then
+			-- La curva se dibuja aquí; el servidor dice cuándo revienta.
+			local from = view.k[o[4]]
+			self.balloons[o[1]] = { rig = Model.balloon(self.folder, o[2], o[3], Rules.BLAST), age = 0, x = o[2], z = o[3], fromX = from[1], fromZ = from[2] }
+		end
+	end
+	for id, rig in self.pies do
+		if not now[id] then
+			rig.model:Destroy()
+			self.pies[id] = nil
+		end
+	end
+	for id, o in self.balloons do
+		if not now[id] then
+			Geo.burst(self.folder, o.x, 0.8, o.z, Color3.fromHex("5bbcff"), 70)
+			Sounds.play("land", 0.7, 0.5)
+			o.rig.model:Destroy()
+			self.balloons[id] = nil
 		end
 	end
 	for id, g in self.traps do
@@ -169,7 +250,9 @@ function Play.frame(self: any, dt: number)
 	local x, z, angle, speed, boost = 0, 0, 0, 0, false
 	for i, m in self.models do
 		local p, q = a.k[i], b.k[i]
-		local px, pz, pa = Geo.mix(p[1], q[1], k), Geo.mix(p[2], q[2], k), Geo.mixAngle(p[3], q[3], k)
+		-- Cambiar de lugar con otro no es manejar hasta allá.
+		local f = if math.abs(q[1] - p[1]) + math.abs(q[2] - p[2]) > 8 then 1 else k
+		local px, pz, pa = Geo.mix(p[1], q[1], f), Geo.mix(p[2], q[2], f), Geo.mixAngle(p[3], q[3], k)
 		local fast, marks, charge = Geo.mix(p[4], q[4], k), q[5], 0
 		local steer = math.clamp(-Geo.turnTo(p[3], q[3]) * 9, -1, 1)
 		if i == self.seat and mine.now then
@@ -177,29 +260,42 @@ function Play.frame(self: any, dt: number)
 			px, pz, pa = mine:at("x"), mine:at("z"), mine:at("a")
 			fast, steer, charge = Rules.hypot(s.vx, s.vz), self.steer, math.abs(s.drift)
 			marks = (if s.boost > 0 then 1 else 0) + (if s.spin > 0 then 2 else 0) + (if s.drift ~= 0 then 4 else 0)
+				+ (if s.shield > 0 then 16 else 0) + (if s.slow > 0 then 32 else 0) + (if s.rush > 0 then 64 else 0)
 		end
 		local road = self.track
 		local at = q[6] % road.n + 1
 		local lat = math.abs((px - road.x[at]) * -math.cos(road.a[at]) + (pz - road.z[at]) * math.sin(road.a[at]))
-		m:pose(px, pz, pa, { steer = steer, speed = fast, boost = bit32.btest(marks, 1), spin = bit32.btest(marks, 2), drift = bit32.btest(marks, 4), grass = lat > road.half, charge = charge }, dt)
+		m:pose(px, pz, pa, {
+			steer = steer, speed = fast, boost = bit32.btest(marks, 1), spin = bit32.btest(marks, 2), drift = bit32.btest(marks, 4), grass = lat > road.half, charge = charge,
+			shield = bit32.btest(marks, 16), slow = bit32.btest(marks, 32), rush = bit32.btest(marks, 64),
+		}, dt)
 		if i == me then
-			x, z, angle, speed, boost = px, pz, pa, fast, bit32.btest(marks, 1)
+			x, z, angle, speed, boost = px, pz, pa, fast, bit32.btest(marks, 1 + 64)
 		end
 	end
 	self.spin += dt * 14
-	for _, o in b.tops do
-		local rig = self.tops[o[1]]
-		if rig then
-			local ox, oz = o[2], o[3]
-			for _, before in a.tops do
-				if before[1] == o[1] then
-					ox, oz = Geo.mix(before[2], ox, k), Geo.mix(before[3], oz, k)
+	for _, kind in { "tops", "pies" } do
+		for _, o in b[kind] do
+			local rig = self[kind][o[1]]
+			if rig then
+				local ox, oz = o[2], o[3]
+				for _, before in a[kind] do
+					if before[1] == o[1] then
+						ox, oz = Geo.mix(before[2], ox, k), Geo.mix(before[3], oz, k)
+					end
 				end
+				rig.at.body = CFrame.new(ox, 0, oz) * CFrame.Angles(0.12, self.spin, 0)
+				rig:flush()
 			end
-			rig.at.body = CFrame.new(ox, 0, oz) * CFrame.Angles(0.12, self.spin, 0)
-			rig:flush()
 		end
 	end
+	for _, o in self.balloons do
+		o.age += dt
+		local t = math.min(1, o.age / Rules.FUSE)
+		o.rig.at.ball = CFrame.new(Geo.mix(o.fromX, o.x, t), 1.4 + math.sin(t * math.pi) * 6 - t * 0.5, Geo.mix(o.fromZ, o.z, t))
+		o.rig:flush()
+	end
+	self.cry(nil, dt)
 
 	-- La cámara va detrás y gira con un poco de retraso; al terminar, da vueltas alrededor.
 	local toward = if self.over then (self.heading or angle) + dt * 0.4 else angle

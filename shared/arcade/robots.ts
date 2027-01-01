@@ -85,6 +85,14 @@ export function lead(x: number, z: number, tx: number, tz: number, vx: number, v
   return Math.atan2(tx + vx * t - x, tz + vz * t - z);
 }
 
+/** What can be picked up: 0 repair, 1 charge, 2 stronger shots, 3 armor, 4 ice for the foes (only with waves). */
+export type Gift = 0 | 1 | 2 | 3 | 4;
+export const GIFTS: Record<Gift, { name: string; color: number }> = { 0: { name: 'Reparación', color: 0x57ff8e }, 1: { name: 'Pulso listo', color: 0x5fc8ff }, 2: { name: '¡Súper disparo!', color: 0xff7a2e }, 3: { name: '¡Armadura!', color: 0xc58bff }, 4: { name: '¡Máquinas congeladas!', color: 0xe8fbff } };
+/** Seconds of stronger shots, what an armor takes, and seconds of ice. */
+export const STRONG = 8;
+export const ARMOR = 60;
+export const FROZEN = 3.5;
+
 export type Foe = 0 | 1 | 2;
 /** Radius, life and meters per second of each kind of foe. */
 export const FOES: Record<Foe, { r: number; life: number; speed: number }> = { 0: { r: 0.85, life: 30, speed: 5.8 }, 1: { r: 1, life: 50, speed: 3.4 }, 2: { r: 2.6, life: 2800, speed: 2.4 } };
@@ -93,10 +101,10 @@ export const STOMP = 7.5;
 
 export interface RobotsView {
   mode: 'oleadas' | 'todos'; arena: string; me: number; nicks: string[]; /** Below zero, the countdown. */ t: number; /** Free for all: what is left. */ leftMs: number;
-  /** x, z, aim, life, marks (1 down, 2 dash, 4 firing, 8 just hit, 16 with its shield), points. */ k: [number, number, number, number, number, number][];
-  /** id, kind (0 buzzer, 1 shooter, 2 colossus), x, z, angle, life from 0 to 1, marks (1 about to shoot, 2 about to stomp, 4 just hit, 8 arriving). */ foes: [number, Foe, number, number, number, number, number][];
+  /** x, z, aim, life, marks (1 down, 2 dash, 4 firing, 8 just hit, 16 with its shield or armor, 32 with stronger shots), points. */ k: [number, number, number, number, number, number][];
+  /** id, kind (0 buzzer, 1 shooter, 2 colossus), x, z, angle, life from 0 to 1, marks (1 about to shoot, 2 about to stomp, 4 just hit, 8 arriving, 16 frozen). */ foes: [number, Foe, number, number, number, number, number][];
   /** id, x, z, angle, seat or -1 for the foes. */ shots: [number, number, number, number, number][];
-  /** x, z, 0 repair or 1 charge. */ gifts: [number, number, 0 | 1][];
+  /** x, z and kind. */ gifts: [number, number, Gift][];
   /** id, x, z, and seat or -1 for the colossus, of each pulse of the last moment. */ pulses: [number, number, number, number][];
   wave: number; waves: number; /** Seconds until the next wave, or 0. */ pause: number; /** Foes of this wave still to beat. */ left: number; /** Times that the team can still stand up. */ spares: number;
   /** In waves, whether the arena was defended; null until it is known. */ won: boolean | null;

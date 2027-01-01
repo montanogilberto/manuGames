@@ -212,6 +212,24 @@ export function trapModel(): THREE.Group {
   g.add(skin, flesh, seed, contact(2, 2.4, 0.5));
   return g;
 }
+/** A cream pie that flies. */
+export function pieModel(cream: number | string = '#fff6e6'): THREE.Group {
+  const g = new THREE.Group();
+  const cake = new THREE.Mesh(join([dye(lathe([[0, 0], [0.62, 0.04], [0.86, 0.3], [0.8, 0.34], [0, 0.34]], 24), '#d99a4e'), dye(new THREE.SphereGeometry(0.74, 20, 12).scale(1, 0.45, 1).translate(0, 0.36, 0), cream), dye(new THREE.SphereGeometry(0.2, 14, 10).translate(0, 0.78, 0), '#e8203a')]), varnished(0.4));
+  cake.position.y = 0.9; cake.castShadow = true;
+  g.add(cake, contact(1.8, 1.8, 0.4));
+  return g;
+}
+/** A water balloon, and where it is going to fall. */
+export function balloonModel(reach: number, color = 0x38a8ff): { g: THREE.Group; ball: THREE.Mesh } {
+  const g = new THREE.Group();
+  const ball = new THREE.Mesh(dye(new THREE.SphereGeometry(0.85, 22, 16).scale(1, 1.12, 1), color), varnished(0.12));
+  ball.castShadow = true;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(reach - 0.45, reach, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false }));
+  ring.position.y = 0.07; ring.renderOrder = 3;
+  g.add(ball, ring);
+  return { g, ball };
+}
 export function topModel(): THREE.Group {
   const g = new THREE.Group();
   const wood = varnished(0.3);

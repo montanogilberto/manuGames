@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Vector3 } from 'three';
 import { FALL_S, FLIP_S, ground, HOLD_S, PARKS, SEND_EVERY, skate, STEP, type Did, type SkateAct, type SkateInput, type Skater, type SkateView } from '../../shared/arcade/skate.ts';
-import { paintOf } from './looks.ts';
+import type { Power } from '../../shared/arcade/powers.ts';
+import { putGlow, paintOf } from './looks.ts';
 import { net } from './net.ts';
 import './patineta.css';
 import { LOOKS, parkWorld, settingOf } from './parkWorld.ts';
+import { powerNews, powerView } from './powerView.ts';
+import { PowerPads } from './PowerPads.tsx';
 import { CALM, createStage, label, mix, mixAngle, NoGraphics, Timeline, turnTo, watchKeys, type Stage } from './scene.ts';
 import { COLORS, skaterModel } from './skateScene.ts';
 import { sound } from './sound.ts';
@@ -16,6 +19,7 @@ const nameOf = (s: Skater) => (s.did === 'giro' ? `${s.halves * 180}°` : s.did 
 const points = (n: number) => Math.round(n).toLocaleString('es-MX');
 const clock = (ms: number) => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 interface Hud {
+  cry: string; power: Power | '' | null;
   score: string; place: number; of: number; time: string; hurry: boolean; big: string; note: string;
   rows: { nick: string; score: string; color: string; me: boolean }[];
   combo: { kind: 'on' | 'kept' | 'fell'; text: string; times: number; line: string; /** Tenths left to go on. */ left: number } | null;
@@ -23,7 +27,7 @@ interface Hud {
 
 export default function Patineta() {
   const host = useRef<HTMLDivElement>(null);
-  const pads = useRef({ x: 0, y: 0, jump: false, flip: false });
+  const pads = useRef({ x: 0, y: 0, jump: false, flip: false, power: false, attack: false });
   const [hud, setHud] = useState<Hud | null>(null);
   const [show, setShow] = useState<Show>('loading');
   /** Grows when everything has to be drawn again from zero. */
@@ -45,11 +49,14 @@ export default function Patineta() {
     const colorOf = (i: number) => `#${(paints[i]?.main ?? COLORS[i % COLORS.length]!).toString(16).padStart(6, '0')}`;
     const models = first.nicks.map((nick, i) => {
       const m = skaterModel(i, paints[i]!);
+      putGlow(m.g, i, 4, 1);
       if (i !== me) { const l = label(nick); l.position.y = 2.6; l.scale.multiplyScalar(0.72); m.g.add(l); }
       scene.add(m.g, m.shade);
       return m;
     });
 
+    const extras = first.powers ? powerView(stage, first.nicks.length, 0.85) : null;
+    let cry = { text: '', until: 0 };
     const time = new Timeline<SkateView>(STEP * SEND_EVERY * 1000);
     /** Our skater as we already see it, some steps ahead of the server. */
     let mine: Skater | null = null;
@@ -106,11 +113,23 @@ export default function Patineta() {
       if (secs !== had && secs <= 5 && secs > 0) sound.tone(520, undefined, 0.1);
       // A star is given by the server.
       if (before && mine) for (const [i, [x, z]] of park.stars.entries()) if (before.stars & (1 << i) && !(v.stars & (1 << i)) && Math.hypot(x - mine.x, z - mine.z) < 4) { line = [...line, TRICK.estrella].slice(-4); ended = null; sound.tune([880, 1175], 0.07); }
-      before = v;
       const now = performance.now();
+      if (before) {
+        const news = powerNews(before.powers, v.powers, v.me);
+        if (news) cry = { text: news, until: now + 1300 };
+        if (v.shove && v.shove[0] !== before.shove?.[0]) {
+          const [, who, whom] = v.shove;
+          const [x, y, z, a] = v.k[who]!;
+          sparks.puff({ kind: 'spark', at: [x + Math.sin(a), y + 1, z + Math.cos(a)], go: [Math.sin(a) * 4, 1, Math.cos(a) * 4], spread: 3, life: 0.45, size: 0.09, color: '#ffe14d', power: 7 }, 20);
+          sound.tone(whom >= 0 ? 300 : 520, whom >= 0 ? 90 : 700, 0.2, 'triangle', who === v.me || whom === v.me ? 0.2 : 0.05);
+          if (who === v.me && whom >= 0) cry = { text: '¡Empujón! +100', until: now + 1200 }; else if (whom === v.me && whom >= 0) cry = { text: '¡Te empujaron!', until: now + 1200 };
+        }
+      }
+      before = v;
       if (ended && now > ended.until) ended = null;
       const [chain, times] = mine && v.me >= 0 ? [mine.chain, mine.times] : v.chain[at]!;
       const next: Hud = {
+        cry: now < cry.until ? cry.text : '', power: v.powers ? v.powers.mine : null,
         score: points(v.score[at]!), place: 1 + v.score.filter((s) => s > v.score[at]!).length, of: v.k.length, time: clock(v.leftMs), hurry: v.leftMs <= 10_000,
         big: count > 3 ? '¡Prepárate!' : count > 0 ? String(count) : v.t < 900 ? '¡A patinar!' : v.over ? '¡Tiempo!' : '',
         note: v.me < 0 ? 'Estás mirando esta partida' : v.leftMs <= 10_000 && !v.over ? '¡Últimos segundos!' : '',
@@ -122,6 +141,15 @@ export default function Patineta() {
     });
 
     const keys = watchKeys();
+    const held = { power: false, attack: false };
+    /** These two are decided by the server, so they go apart from the steps. */
+    const talk = () => {
+      const p = pads.current;
+      const [power, attack] = [keys.any('KeyF') || p.power, keys.any('KeyQ') || p.attack];
+      if (me >= 0 && power && !held.power) net.act({ power: true } satisfies SkateAct);
+      if (me >= 0 && attack && !held.attack) net.act({ attack: true } satisfies SkateAct);
+      held.power = power; held.attack = attack;
+    };
     let steer = 0;
     const read = (): SkateInput => {
       const p = pads.current;
@@ -173,6 +201,7 @@ export default function Patineta() {
     let [heading, eased, scrape, flying] = [0, 0, 0, 0];
     const want = new Vector3();
     stage.loop((dt, now) => {
+      talk();
       const s = time.sample();
       if (!s) return;
       const { a, b, k } = s;
@@ -236,6 +265,7 @@ export default function Patineta() {
         c.g.visible = on;
       }
       starsWere = b.stars;
+      extras?.frame(b.powers, (i) => models[i]?.g.position, now, dt, (x, z) => ground(park, x, z));
       world.move(now);
 
       if (me < 0) view = b.score.indexOf(top);
@@ -258,6 +288,7 @@ export default function Patineta() {
   }, [first, again]);
 
   const combo = hud?.combo;
+  const buttons = <PowerPads power={hud?.power ?? null} attack="Empujar" onPower={(d) => { pads.current.power = d; }} onAttack={(d) => { pads.current.attack = d; }} />;
   return (
     <div className="arena park" ref={host}>
       <Veil show={show} />
@@ -266,6 +297,8 @@ export default function Patineta() {
           <div className="race" role="status"><b>{hud.score}</b><span>{hud.place}° de {hud.of}</span><span data-hurry={hud.hurry || undefined}>{hud.time}</span>{hud.note && <em>{hud.note}</em>}</div>
           <ol className="places" aria-label="Lugares">{hud.rows.map((r) => <li key={r.nick} data-me={r.me || undefined}><i style={{ background: r.color }} /><span>{r.nick}</span><b>{r.score}</b></li>)}</ol>
           {hud.big && <strong className="shoutout" key={hud.big}>{hud.big}</strong>}
+          {hud.cry && !hud.big && <strong className="shoutout cry" key={hud.cry}>{hud.cry}</strong>}
+          {!TOUCH && first.me >= 0 && buttons}
           {combo && (
             <div className="combo" data-kind={combo.kind}>
               <small>{combo.line}</small>
@@ -278,7 +311,7 @@ export default function Patineta() {
       {TOUCH && first.me >= 0 && (
         <>
           <Stick on={(x, y) => { pads.current.x = x; pads.current.y = y; }} />
-          <div className="pads right"><Hold label="Truco" on={(d) => { pads.current.flip = d; }}>Truco</Hold><Hold label="Saltar" className="main" on={(d) => { pads.current.jump = d; }}>Saltar</Hold></div>
+          <div className="pads right four">{buttons}<Hold label="Truco" on={(d) => { pads.current.flip = d; }}>Truco</Hold><Hold label="Saltar" className="main" on={(d) => { pads.current.jump = d; }}>Saltar</Hold></div>
         </>
       )}
     </div>

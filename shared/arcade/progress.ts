@@ -2,7 +2,7 @@ import type { ArcadeId, Options } from './protocol.ts';
 
 /**
  * What a player wins over time in every game that lives here: levels, goals of the day, a campaign and looks. The rules are the same for all;
- * each game only fills its entry in LOOPS. Nothing here gives an advantage in a match, and nothing is sold for real money.
+ * each game only fills its entry in LOOPS. Levels and looks give no advantage in a match (the skins of effects.ts do), and nothing is sold for real money.
  */
 
 /** Progress in one game. It travels signed inside the wallet (see server/coins.ts), so its names are short. */

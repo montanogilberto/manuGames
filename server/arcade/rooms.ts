@@ -2,6 +2,7 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { isArcade, optionsOf, type ArcadeError, type ArcadeId, type FromArcade, type Options, type Result, type RoomView } from '../../shared/arcade/protocol.ts';
 import { isNick, randomNick, ROOM_CODE } from '../../shared/friends.ts';
 import { CATALOG } from '../../shared/catalog.ts';
+import type { EffectId } from '../../shared/arcade/effects.ts';
 import { dayOf, reached, stageOf, type LookId, type Stage } from '../../shared/arcade/progress.ts';
 import { WON } from '../../shared/coins.ts';
 import { prizeFor, type Card, type Coins } from '../coins.ts';
@@ -36,6 +37,8 @@ export interface Match {
   cover(seat: number, on: boolean): void;
   /** null until it ends. */
   results(): Outcome[] | null;
+  /** What the skins of this seat give (see effects.ts). Only called before the first step. */
+  gift?(seat: number, skins: readonly EffectId[]): void;
 }
 export interface Kind {
   tick: number;
@@ -52,7 +55,7 @@ export interface Kind {
 }
 
 interface Seat { key: string; nick: string; ticket: string; wire: Wire | null; goneAt: number; /** Seat in the match, or -1. */ at: number; covered: boolean; /** Did something in this match: only then there is a prize. */ played: boolean; last: string; card: Card | null; /** The list of friends it was last sent. */ mates: string }
-interface Room { id: string; code: string; game: ArcadeId; kind: Kind; options: Options; seats: Seat[]; match: Match | null; names: string[]; phase: RoomView['phase']; n: number; at: number; steps: number; reportedAt: number; usedAt: number; told: string; /** Stage being played. */ stage: number | null; looks: LookId[] }
+interface Room { id: string; code: string; game: ArcadeId; kind: Kind; options: Options; seats: Seat[]; match: Match | null; names: string[]; phase: RoomView['phase']; n: number; at: number; steps: number; reportedAt: number; usedAt: number; told: string; /** Stage being played. */ stage: number | null; looks: LookId[]; /** Looks of their powers. */ effects: EffectId[][] }
 
 class No extends Error { readonly code: ArcadeError; constructor(code: ArcadeError) { super(code); this.code = code; } }
 
@@ -122,7 +125,7 @@ export class Rooms {
     // Without 0, O, 1, I or L, like the codes of groups.
     do code = Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[randomInt(31)]).join(''); while (this.rooms.has(code));
     const now = this.now();
-    const room: Room = { id: randomUUID(), code, game, kind: this.kinds[game], options: optionsOf(game, raw.options), seats: [], match: null, names: [], phase: 'lobby', n: 0, at: now, steps: 0, reportedAt: 0, usedAt: now, told: '', stage: null, looks: [] };
+    const room: Room = { id: randomUUID(), code, game, kind: this.kinds[game], options: optionsOf(game, raw.options), seats: [], match: null, names: [], phase: 'lobby', n: 0, at: now, steps: 0, reportedAt: 0, usedAt: now, told: '', stage: null, looks: [], effects: [] };
     this.rooms.set(code, room);
     this.sit(wire, room, raw);
   }
@@ -230,7 +233,9 @@ export class Rooms {
     room.names = playing.map((s) => s.nick);
     while (room.names.length < seats) { const nick = `${randomNick().split(' ').slice(0, 2).join(' ')} 🤖`; if (!room.names.includes(nick)) room.names.push(nick); }
     room.looks = room.names.map((_, i) => playing[i]?.card?.look ?? 'clasico');
+    room.effects = room.names.map((_, i) => playing[i]?.card?.effects ?? []);
     room.match = room.kind.create(room.names, playing.length, options, this.stage(room)?.skill);
+    room.effects.forEach((skins, i) => { if (skins.length) room.match!.gift?.(i, skins); });
     room.phase = 'playing';
     room.n++;
     room.at = this.now();
@@ -312,9 +317,9 @@ export class Rooms {
     const host = this.host(room);
     const results = room.phase === 'over' ? room.match!.results()!.map((r): Result => ({ nick: room.names[r.seat]!, me: r.seat === me.at, place: r.place, note: r.note })).sort((a, b) => a.place - b.place) : null;
     return {
-      t: 'room', game: room.game, code: room.code, phase: room.phase, options: room.options, n: room.n, max: room.kind.max(this.options(room)), results, stage: room.stage, passed: this.passed(room, me), looks: room.looks,
+      t: 'room', game: room.game, code: room.code, phase: room.phase, options: room.options, n: room.n, max: room.kind.max(this.options(room)), results, stage: room.stage, passed: this.passed(room, me), looks: room.looks, effects: room.effects,
       missing: room.kind.seats(this.options(room), this.people(room)) < room.kind.min ? 'PLAYERS' : null,
-      players: room.seats.map((s) => ({ nick: s.nick, me: s === me, host: s === host, here: s.wire !== null, level: s.card?.level ?? null })),
+      players: room.seats.map((s) => ({ nick: s.nick, me: s === me, host: s === host, here: s.wire !== null, level: s.card?.level ?? null, effects: s.card?.effects ?? [] })),
     };
   }
   /** Tells everyone in the room, and the platform, how it is. Only when something changed. */
@@ -322,7 +327,7 @@ export class Rooms {
     if (!this.rooms.has(room.code)) return;
     const host = this.host(room);
     const now = this.now();
-    const key = () => JSON.stringify([room.phase, room.n, room.options, room.seats.map((s) => [s.nick, s.key, s.wire !== null, s.card?.level])]);
+    const key = () => JSON.stringify([room.phase, room.n, room.options, room.seats.map((s) => [s.nick, s.key, s.wire !== null, s.card?.level, s.card?.effects])]);
     if (key() === room.told) return;
     const max = CATALOG[room.game]!.seats;
     const nicks = this.presence.report(room.game, {

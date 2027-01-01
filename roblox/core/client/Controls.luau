@@ -29,10 +29,11 @@ local function any(...: Enum.KeyCode): boolean
 end
 
 local pads: { [string]: boolean } = {}
+local buttons: { [string]: TextButton } = {}
 local layer: Frame? = nil
 local K = Enum.KeyCode
 
-export type State = { side: number, up: boolean, down: boolean, space: boolean, use: boolean, dash: boolean, pulse: boolean, click: boolean }
+export type State = { side: number, up: boolean, down: boolean, space: boolean, use: boolean, power: boolean, attack: boolean, dash: boolean, pulse: boolean, click: boolean }
 function Controls.read(): State
 	local stick = 0
 	for _, input in UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1) do
@@ -51,6 +52,8 @@ function Controls.read(): State
 		dash = any(K.LeftShift, K.RightShift, K.ButtonB) or pads.use == true,
 		pulse = any(K.E, K.ButtonX) or pads.down == true,
 		click = not Controls.TOUCH and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1),
+		power = any(K.F, K.ButtonY) or pads.power == true,
+		attack = any(K.Q, K.ButtonB) or pads.attack == true,
 	}
 end
 
@@ -115,7 +118,7 @@ local function lever(all: Frame)
 end
 
 -- Botones para el dedo. `names`: qué dice cada uno; el que no está, no sale.
-function Controls.show(names: { space: string, use: string, down: string?, stick: boolean? })
+function Controls.show(names: { space: string, use: string, down: string?, stick: boolean?, power: string?, attack: string? })
 	Controls.hide()
 	if not Controls.TOUCH then
 		return
@@ -146,6 +149,7 @@ function Controls.show(names: { space: string, use: string, down: string?, stick
 		b.Destroying:Once(function()
 			ended:Disconnect()
 		end)
+		buttons[name] = b
 	end
 	local left, right = Vector2.new(0, 1), Vector2.new(1, 1)
 	if names.stick then
@@ -159,10 +163,27 @@ function Controls.show(names: { space: string, use: string, down: string?, stick
 	if names.down then
 		pad("down", names.down, right, { 1, 1, -56, -226 }, 120)
 	end
+	if names.power then
+		pad("power", names.power, right, { 1, 1, -196, -196 }, 130)
+	end
+	if names.attack then
+		pad("attack", names.attack, right, { 1, 1, -386, -36 }, 120)
+	end
+end
+-- Cambia lo que dice un botón, y lo apaga si todavía no sirve.
+function Controls.say(name: string, text: string, ready: boolean)
+	local b = buttons[name]
+	if b then
+		b.Text = text
+		b.TextSize = if ready then 54 else 24
+		b.BackgroundColor3 = if ready then Color3.fromHex("d98a00") else Hud.DARK
+		b.BackgroundTransparency = if ready then 0.15 else 0.6
+	end
 end
 function Controls.hide()
 	table.clear(pads)
 	thumb = Vector2.new(0, 0)
+	table.clear(buttons)
 	if layer then
 		layer:Destroy()
 		layer = nil

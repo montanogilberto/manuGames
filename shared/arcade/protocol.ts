@@ -2,6 +2,7 @@ import type { SkinId } from '../skins.ts';
 
 /** What the games that live inside manuGames say to their server, over the WebSocket /api/arcade. Every game shares the rooms. */
 
+import type { EffectId } from './effects.ts';
 import type { LookId } from './progress.ts';
 
 export type ArcadeId = 'kartgmo' | 'golgmo' | 'basketgmo' | 'avionesgmo' | 'pajarosgmo' | 'bicigmo' | 'motogmo' | 'patinetagmo' | 'robogmo' | 'bloquesgmo' | 'mesagmo';
@@ -23,12 +24,15 @@ export const SETTINGS: Record<ArcadeId, Record<string, Setting>> = {
     size: { label: 'Equipos', values: { 2: '2 contra 2', 1: '1 contra 1', 3: '3 contra 3' } },
     sides: { label: 'Las personas juegan', values: { contra: 'Unas contra otras', juntas: 'En el mismo equipo' } },
     minutes: { label: 'Duración', values: { 2: '2 minutos', 3: '3 minutos', 5: '5 minutos' } },
+    weather: { label: 'Clima', values: { despejado: 'Despejado', lluvia: 'Lluvia' } },
+    powers: { label: 'Poderes', values: { si: 'Con poderes', no: 'Sin poderes' } },
     bots: BOTS,
   },
   basketgmo: {
     size: { label: 'Equipos', values: { 2: '2 contra 2', 1: '1 contra 1', 3: '3 contra 3' } },
     sides: { label: 'Las personas juegan', values: { contra: 'Unas contra otras', juntas: 'En el mismo equipo' } },
     minutes: { label: 'Duración', values: { 2: '2 minutos', 3: '3 minutos', 5: '5 minutos' } },
+    powers: { label: 'Poderes', values: { si: 'Con poderes', no: 'Sin poderes' } },
     bots: BOTS,
   },
   avionesgmo: {
@@ -56,6 +60,7 @@ export const SETTINGS: Record<ArcadeId, Record<string, Setting>> = {
   patinetagmo: {
     park: { label: 'Parque', values: { playa: 'Playa', oasis: 'Oasis', hielo: 'Hielo' } },
     minutes: { label: 'Duración', values: { 2: '2 minutos', 1: '1 minuto', 3: '3 minutos' } },
+    powers: { label: 'Poderes', values: { si: 'Con poderes', no: 'Sin poderes' } },
     bots: BOTS,
   },
   robogmo: {
@@ -87,7 +92,7 @@ export function optionsOf(game: ArcadeId, raw: unknown, base: Options = {}): Opt
   }));
 }
 
-export interface RoomPlayer { nick: string; me: boolean; host: boolean; /** Connected right now. */ here: boolean; /** In this game; null when it is not known. */ level: number | null }
+export interface RoomPlayer { nick: string; me: boolean; host: boolean; /** Connected right now. */ here: boolean; /** In this game; null when it is not known. */ level: number | null; /** Skins of their powers for this game. */ effects: EffectId[] }
 /** One line of the final table, already sorted. */
 export interface Result { nick: string; me: boolean; place: number; note: string }
 export interface RoomView {
@@ -99,6 +104,7 @@ export interface RoomView {
   /** Stage of the campaign that is being played, or null for a free match. */ stage: number | null;
   /** At the end of a stage: whether this person passed it. */ passed: boolean | null;
   /** Look of each seat of the match (see progress.ts). */ looks: LookId[];
+  /** Looks of the powers of each seat (see effects.ts). */ effects: EffectId[][];
 }
 
 /** Someone of the group with the menu open, who can be invited without sharing the code. */

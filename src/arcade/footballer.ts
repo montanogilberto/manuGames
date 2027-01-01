@@ -63,7 +63,7 @@ function body(shirt: number, skin: number, keeper: boolean, hair: number): THREE
 }
 
 /** What the body is doing, for `Footballer.move`. */
-export interface Doing { /** Meters per second. */ speed: number; cheer: boolean; sad: boolean; /** Ready to stop the ball. */ guard: number; now: number; dt: number; /** How it moves over the grass, in meters per second. */ vx: number; vz: number; /** What it looks at, in the world. */ lookX: number; lookZ: number; /** Off the ground: the feet hold nothing. */ flying?: boolean }
+export interface Doing { /** Meters per second. */ speed: number; cheer: boolean; sad: boolean; /** Ready to stop the ball. */ guard: number; now: number; dt: number; /** How it moves over the grass, in meters per second. */ vx: number; vz: number; /** What it looks at, in the world. */ lookX: number; lookZ: number; /** Off the ground: the feet hold nothing. */ flying?: boolean; /** From 0 to 1: the ball is in the hands. */ carry?: number; /** From 0 to 1: the leg is back, ready to shoot. */ load?: number }
 type Pose = Record<Bone, [x: number, y: number, z: number]> & { rise: number };
 const empty = (): Pose => ({ ...Object.fromEntries(BONES.map(([b]) => [b, [0, 0, 0]])), rise: 0 }) as unknown as Pose;
 
@@ -86,6 +86,8 @@ export function footballer(shirt: number, skin: number, keeper: boolean, seed: n
   const by = Object.fromEntries(bones.map((b) => [b.name, b])) as Record<Bone, THREE.Bone>;
   const now = empty();
   let [kick, lunge, joy, planted, oldX, oldZ, turned] = [1, 1, 0, 0, 0, 0, 0];
+  /** A dive, from 0 to 1, and to which side of the body: -1 or 1. The same for a fall. */
+  let [dive, way, fall] = [1, 1, 1];
   const steps = new Steps({ base: 0.9, perSpeed: 0.27, wide: 0.15, lift: 0.09, liftFast: 0.34, fast: 7.5 });
   // The weight of the body: it leans to speed up, to brake and to turn, and it takes a moment to straighten.
   const [ahead, aside, hitX, hitZ] = [new Spring(1.7, 0.75), new Spring(1.7, 0.75), new Spring(2.1, 0.42), new Spring(2.1, 0.42)];
@@ -97,9 +99,13 @@ export function footballer(shirt: number, skin: number, keeper: boolean, seed: n
     kick() { kick = 0; },
     /** Puts a leg in to take the ball. */
     lunge() { lunge = 0; },
+    /** The keeper throws itself to its left (-1) or to its right (1). */
+    dive(side: -1 | 1) { dive = 0; way = side; },
+    /** Somebody took the ball from it with a slide. */
+    fall() { fall = 0; },
     /** Somebody ran into it, in the direction (x, z) of the world. Only for the eyes. */
     bump(x: number, z: number) { const [c, s] = [Math.cos(g.rotation.y), Math.sin(g.rotation.y)]; hitX.hit(Math.max(-3, Math.min(3, x * s + z * c))); hitZ.hit(-Math.max(-3, Math.min(3, x * c - z * s))); },
-    move({ speed, cheer, sad, guard, now: t, dt, vx, vz, lookX, lookZ, flying }: Doing) {
+    move({ speed, cheer, sad, guard, now: t, dt, vx, vz, lookX, lookZ, flying, carry = 0, load = 0 }: Doing) {
       const angle = g.rotation.y;
       const [c, s] = [Math.cos(angle), Math.sin(angle)];
       const step = Math.max(dt, 1e-3);
@@ -141,6 +147,23 @@ export function footballer(shirt: number, skin: number, keeper: boolean, seed: n
         p.thighR[0] = THREE.MathUtils.lerp(p.thighR[0], -1.15, reach); p.shinR[0] = THREE.MathUtils.lerp(p.shinR[0], 0.15, reach); p.footR[0] = 0.35 * reach; p.thighL[0] = THREE.MathUtils.lerp(p.thighL[0], -0.75, reach); p.shinL[0] = THREE.MathUtils.lerp(p.shinL[0], 1.75, reach);
         p.hips[0] -= 0.3 * reach; p.chest[0] += 0.3 * reach; p.armL[2] -= 0.7 * reach; p.armR[2] += 0.7 * reach; p.rise -= 0.36 * reach;
       }
+      if (carry > 0) for (const side of ['L', 'R'] as const) { const s = side === 'L' ? -1 : 1; const m = THREE.MathUtils.lerp; p[`arm${side}`][0] = m(p[`arm${side}`][0], -0.75, carry); p[`arm${side}`][2] = m(p[`arm${side}`][2], -s * 0.12, carry); p[`fore${side}`][0] = m(p[`fore${side}`][0], -1.15, carry); }
+      if (load > 0) { p.thighR[0] += (0.75 - p.thighR[0]) * load; p.shinR[0] += (1.3 - p.shinR[0]) * load; p.armL[0] += (-0.9 - p.armL[0]) * load; p.armL[2] -= 0.4 * load; p.armR[2] += 0.4 * load; p.hips[0] += 0.08 * load; }
+      dive = Math.min(1, dive + dt / 1.05); fall = Math.min(1, fall + dt / 0.75);
+      if (dive < 1) {
+        // Off one leg, stretched in the air with both hands to the ball, down on its side, and up again.
+        const out = THREE.MathUtils.smoothstep(dive, 0, 0.2) * (1 - THREE.MathUtils.smoothstep(dive, 0.68, 1));
+        const m = THREE.MathUtils.lerp;
+        const [near, far] = way > 0 ? (['R', 'L'] as const) : (['L', 'R'] as const);
+        for (const side of ['L', 'R'] as const) { p[`arm${side}`] = [m(p[`arm${side}`][0], -2.75, out), 0, m(p[`arm${side}`][2], (side === 'L' ? 1 : -1) * 0.1, out)]; p[`fore${side}`][0] = m(p[`fore${side}`][0], -0.15, out); }
+        p[`thigh${near}`][0] = m(p[`thigh${near}`][0], -0.15, out); p[`shin${near}`][0] = m(p[`shin${near}`][0], 0.25, out); p[`thigh${far}`][0] = m(p[`thigh${far}`][0], -0.85, out); p[`shin${far}`][0] = m(p[`shin${far}`][0], 1.25, out);
+        p.hips[2] = m(p.hips[2], -way * 1.4, out); p.hips[0] = m(p.hips[0], 0, out); p.chest[0] = m(p.chest[0], -0.1, out); p.chest[1] = 0;
+        p.rise += Math.sin(Math.PI * Math.min(1, dive / 0.42)) * 0.35 - THREE.MathUtils.smoothstep(dive, 0.18, 0.42) * out * 0.78;
+      }
+      if (fall < 1) { // Forward, on its hands, and up.
+        const down = Math.sin(Math.PI * fall) ** 0.6;
+        p.hips[0] += 1.15 * down; p.rise -= 0.62 * down; p.armL[0] = THREE.MathUtils.lerp(p.armL[0], -1.9, down); p.armR[0] = THREE.MathUtils.lerp(p.armR[0], -1.9, down); p.thighL[0] += 0.1 * down; p.shinL[0] += 0.7 * down; p.thighR[0] -= 0.5 * down; p.shinR[0] += 1.1 * down; p.head[0] -= 0.5 * down;
+      }
       // The head goes after the ball, as far as a neck can; the shoulders help a little.
       const [lx, lz] = [lookX - g.position.x, lookZ - g.position.z];
       const near = Math.hypot(lx, lz);
@@ -154,12 +177,12 @@ export function footballer(shirt: number, skin: number, keeper: boolean, seed: n
       }
       if (sad) { p.head[0] += 0.5; p.chest[0] += 0.18; p.armL[0] = p.armR[0] = -0.1; }
       // Every change of pose passes through the ones in between.
-      const k = Math.min(1, dt * (kick < 1 ? 34 : 17));
+      const k = Math.min(1, dt * (kick < 1 || dive < 1 ? 34 : 17));
       for (const [name] of BONES) { const [n, want] = [now[name], p[name]]; for (const i of [0, 1, 2] as const) n[i] += (want[i] - n[i]) * k; by[name].rotation.set(...n); }
       now.rise += (p.rise - now.rise) * k;
       by.hips.position.y = 1.06 + now.rise;
       // The feet stay where they stepped; the legs do what they need to reach them. A kick, a jump or a tackle is not about the ground.
-      planted += ((flying || kick < 1 || lunge < 1 || joy > 0.05 ? 0 : 1) - planted) * Math.min(1, dt * 14);
+      planted += ((flying || kick < 1 || lunge < 1 || dive < 1 || fall < 1 || load > 0.05 || joy > 0.05 ? 0 : 1) - planted) * Math.min(1, dt * 14);
       if (planted < 0.02) return;
       back.copy(by.hips.quaternion).invert();
       LEGS.forEach(([thigh, shin, foot], i) => {

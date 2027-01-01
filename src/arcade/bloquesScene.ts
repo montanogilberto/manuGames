@@ -534,6 +534,13 @@ export function createBoard({ host, grid, slots: buttons }: Places, trim: number
       if (count) breaking(count, 3);
       dirty = true;
     },
+    /** A power breaks these squares. */
+    blast(broken: readonly number[]) {
+      for (const d of drops) if (d.on) { d.landed = true; settle(d); }
+      for (const i of broken) if (cells[i]) doom[i] = CALM ? 0 : 0.03;
+      if (broken.length) breaking(broken.length, 2);
+      dirty = true;
+    },
     dispose() { closed = true; watch.disconnect(); space.dispose(); stage.dispose(); },
   };
 }

@@ -1,4 +1,5 @@
-import { ARENA, ARENAS, BOLT, clear, FOE_BOLT, FOES, GOAL, keepIn, lead, LIFE, newRobot, PILOTS, PULSE, ROBOT_R, SEND_EVERY, START_MS, STEP, STOMP, TODOS_MS, walk, type Foe, type Robot, type RobotInput, type RobotsView } from '../../shared/arcade/robots.ts';
+import type { EffectId } from '../../shared/arcade/effects.ts';
+import { ARENA, ARENAS, ARMOR, BOLT, clear, FOE_BOLT, FOES, FROZEN, GOAL, keepIn, lead, LIFE, newRobot, PILOTS, PULSE, ROBOT_R, SEND_EVERY, START_MS, STEP, STOMP, STRONG, TODOS_MS, walk, type Foe, type Gift, type Robot, type RobotInput, type RobotsView } from '../../shared/arcade/robots.ts';
 import type { Kind, Match, Outcome } from './rooms.ts';
 
 const STEP_MS = STEP * 1000;
@@ -28,6 +29,7 @@ const WAVES: readonly { run: [number, number]; shoot: [number, number]; boss?: t
 
 interface Pilot {
   r: Robot; bot: boolean; life: number; points: number; falls: number; queue: { n: number; input: RobotInput }[]; got: number; ack: number; credit: number; heardAt: number;
+  /** Seconds of stronger shots, and what the armor can still take. */ strong: number; armor: number;
   shield: number; firedAt: number; hitAt: number;
   /** What the computer has in mind. */ mind: { at: number; side: number; aim: number; off: number; seen: Set<number> };
 }
@@ -41,7 +43,7 @@ export class RobotArena implements Match {
   readonly pilots: Pilot[];
   foes: Enemy[] = [];
   shots: Shot[] = [];
-  gifts: { x: number; z: number; kind: 0 | 1 }[] = [];
+  gifts: { x: number; z: number; kind: Gift }[] = [];
   /** Kinds that have not come in yet. */
   private coming: Foe[] = [];
   private pulses: { id: number; x: number; z: number; who: number; at: number }[] = [];
@@ -55,7 +57,11 @@ export class RobotArena implements Match {
   wave = 0;
   private waveAt = 1500;
   private comesAt = 0;
+  private readonly skins: (readonly EffectId[])[] = [];
   private giftAt = 9000;
+  private powerAt = 6000;
+  /** Seconds that the foes are still frozen. */
+  ice = 0;
   spares: number;
   won: boolean | null = null;
   private endsAt = Infinity;
@@ -70,7 +76,7 @@ export class RobotArena implements Match {
       const r = newRobot(i, [1, 1, this.mode === 'oleadas' && i >= people ? MATE : 1], this.mode === 'todos' ? 15 : 7);
       if (this.mode === 'todos') r.a += Math.PI;
       keepIn(r, ROBOT_R, this.arena);
-      return { r, bot: i >= people, life: LIFE, points: 0, falls: 0, queue: [], got: 0, ack: 0, credit: 0, heardAt: 0, shield: 0, firedAt: -1e4, hitAt: -1e4, mind: { at: 0, side: 1, aim: r.a, off: 0, seen: new Set() } };
+      return { r, bot: i >= people, life: LIFE, points: 0, falls: 0, queue: [], got: 0, ack: 0, credit: 0, heardAt: 0, strong: 0, armor: 0, shield: 0, firedAt: -1e4, hitAt: -1e4, mind: { at: 0, side: 1, aim: r.a, off: 0, seen: new Set() } };
     });
   }
 
@@ -135,7 +141,7 @@ export class RobotArena implements Match {
     if (this.t >= mind.at) { mind.at = this.t + 500 + this.random() * 900; if (this.random() < 0.45) mind.side *= -1; mind.off = (this.random() - 0.5) * (0.62 - skill * 0.52); if (mind.seen.size > 60) mind.seen.clear(); }
     let [mx, mz, buttons] = [0, 0, 0];
     const go = (x: number, z: number, k = 1) => { const [dx, dz] = this.toward(r.x, r.z, x, z, ROBOT_R); mx += dx * k; mz += dz * k; };
-    const wants = (g: { x: number; z: number; kind: 0 | 1 }) => (g.kind === 0 ? p.life < 70 : r.charge < 0.7);
+    const wants = (g: { kind: Gift }) => (g.kind === 0 ? p.life < 70 : g.kind === 1 ? r.charge < 0.7 : true);
     const gift = this.gifts.filter(wants).sort((a, b) => Math.hypot(a.x - r.x, a.z - r.z) - Math.hypot(b.x - r.x, b.z - r.z))[0];
     const fallen = this.mode === 'oleadas' ? this.pilots.find((o, i) => i !== seat && o.r.down > 0) : undefined;
     if (gift && (p.life < 45 || Math.hypot(gift.x - r.x, gift.z - r.z) < 9)) go(gift.x, gift.z, 1.4);
@@ -169,11 +175,14 @@ export class RobotArena implements Match {
     return [mx / size, mz / size, mind.aim, buttons];
   }
 
+  gift(seat: number, skins: readonly EffectId[]): void { this.skins[seat] = skins; this.arm(seat); }
+  /** The titan gets its armor back. */
+  private arm(seat: number): void { if (this.skins[seat]?.includes('titan')) this.pilots[seat]!.armor = ARMOR; }
   private go(seat: number, input: RobotInput): void {
     const p = this.pilots[seat]!;
     const did = walk(p.r, input, this.arena);
     if (this.ended) return;
-    if (did & 1) { p.firedAt = this.t; p.shield = Math.min(p.shield, 0.4); this.fire(p.r.x, p.r.z, p.r.a, seat, BOLT.v, BOLT.life, HIT * p.r.power, 1.2); }
+    if (did & 1) { p.firedAt = this.t; p.shield = Math.min(p.shield, 0.4); this.fire(p.r.x, p.r.z, p.r.a, seat, BOLT.v, BOLT.life, HIT * p.r.power * (p.strong > 0 ? 2 : 1) * (this.skins[seat]?.includes('plasma') ? 1.4 : 1), 1.2); }
     if (did & 4) this.pulse(seat);
   }
   private fire(x: number, z: number, a: number, from: number, v: number, life: number, hurt: number, out: number): void {
@@ -202,7 +211,11 @@ export class RobotArena implements Match {
   private hurt(seat: number, hurt: number, by: number): void {
     const p = this.pilots[seat]!;
     if (p.r.down > 0 || p.shield > 0 || p.r.dash > 0 || this.ended) return;
-    p.life = Math.max(0, p.life - hurt); p.hitAt = this.t;
+    const kept = Math.min(p.armor, hurt);
+    p.armor -= kept;
+    p.hitAt = this.t;
+    if (kept === hurt) return;
+    p.life = Math.max(0, p.life - hurt + kept);
     if (p.life > 0) return;
     p.falls++;
     if (by >= 0) this.pilots[by]!.points++;
@@ -212,6 +225,7 @@ export class RobotArena implements Match {
   private rise(seat: number): void {
     const p = this.pilots[seat]!;
     p.r.down = 0; p.life = this.mode === 'todos' ? LIFE : 70; p.shield = 2.2; p.r.vx = p.r.vz = 0; p.r.charge = Math.max(p.r.charge, 0.4);
+    this.arm(seat);
     if (this.mode !== 'todos') return;
     // As far as possible from the others.
     const others = this.pilots.filter((o) => o !== p && o.r.down <= 0).map((o) => o.r);
@@ -227,7 +241,7 @@ export class RobotArena implements Match {
     this.t += STEP_MS;
     if (this.t < 0) return;
     for (const [i, p] of this.pilots.entries()) {
-      p.shield = Math.max(0, p.shield - STEP);
+      p.shield = Math.max(0, p.shield - STEP); p.strong = Math.max(0, p.strong - STEP);
       if (p.bot) { this.go(i, this.think(i)); continue; }
       // Each step of the page moves its robot exactly once, but never faster than the match.
       p.credit = Math.min(QUEUE, p.credit + 1);
@@ -264,6 +278,7 @@ export class RobotArena implements Match {
     if (this.wave < WAVES.length && !this.foes.length && !this.coming.length && this.waveAt === Infinity) {
       // A break: whoever is left without spares comes back, and everyone gets some repairs.
       this.waveAt = this.t + PAUSE_MS; this.shots = [];
+      for (const i of this.pilots.keys()) this.arm(i);
       for (const [i, p] of this.pilots.entries()) if (p.r.down > 0) this.rise(i); else p.life = Math.min(LIFE, p.life + 35);
     }
     if (this.t >= this.waveAt) {
@@ -293,9 +308,12 @@ export class RobotArena implements Match {
 
   private moveFoes(): void {
     const hard = this.skill;
+    this.ice = Math.max(0, this.ice - STEP);
     const alive = this.pilots.filter((p) => p.r.down <= 0);
     for (const f of [...this.foes]) {
       if (f.born > 0) { f.born -= STEP; continue; }
+      // The colossus is too big for the ice.
+      if (this.ice > 0 && f.kind !== 2) { f.vx = f.vz = 0; continue; }
       const { r, speed } = FOES[f.kind];
       const near = (p: Pilot) => Math.hypot(p.r.x - f.x, p.r.z - f.z);
       const prey = alive.reduce<Pilot | null>((a, b) => (!a || near(b) < near(a) ? b : a), null);
@@ -392,10 +410,19 @@ export class RobotArena implements Match {
         this.gifts.push(g);
       }
     }
+    if (this.t >= this.powerAt) {
+      this.powerAt = this.t + 9000 + this.random() * 5000;
+      if (this.gifts.length < MAX_GIFTS) {
+        const g = { x: (this.random() * 2 - 1) * (ARENA - 4), z: (this.random() * 2 - 1) * (ARENA - 4), kind: (2 + Math.floor(this.random() * (this.mode === 'oleadas' ? 3 : 2))) as Gift };
+        keepIn(g, 1.3, this.arena);
+        this.gifts.push(g);
+      }
+    }
     this.gifts = this.gifts.filter((g) => {
-      const p = this.pilots.find(({ r, life }) => r.down <= 0 && Math.hypot(r.x - g.x, r.z - g.z) < 1.9 && (g.kind ? r.charge < 1 : life < LIFE));
-      if (p && g.kind) p.r.charge = 1; else if (p) p.life = Math.min(LIFE, p.life + 40);
-      return !p;
+      const p = this.pilots.find(({ r, life }) => r.down <= 0 && Math.hypot(r.x - g.x, r.z - g.z) < 1.9 && (g.kind === 0 ? life < LIFE : g.kind === 1 ? r.charge < 1 : true));
+      if (!p) return true;
+      if (g.kind === 0) p.life = Math.min(LIFE, p.life + 40); else if (g.kind === 1) p.r.charge = 1; else if (g.kind === 2) p.strong = STRONG; else if (g.kind === 3) p.armor = ARMOR; else this.ice = FROZEN;
+      return false;
     });
   }
 
@@ -406,8 +433,8 @@ export class RobotArena implements Match {
     const robot = mine && (Number.isFinite(mine.r.down) ? mine.r : { ...mine.r, down: 99 });
     return {
       mode: this.mode, arena: this.arena, me: seat, nicks: this.nicks, t: Math.round(t), leftMs: this.mode === 'todos' ? Math.max(0, Math.round(TODOS_MS - Math.max(0, t))) : 0,
-      k: this.pilots.map((p) => [round(p.r.x), round(p.r.z), round(p.r.a), Math.ceil(p.life), (p.r.down > 0 ? 1 : 0) + (p.r.dash > 0 ? 2 : 0) + (t - p.firedAt < 200 ? 4 : 0) + (t - p.hitAt < 180 ? 8 : 0) + (p.shield > 0 ? 16 : 0), p.points]),
-      foes: this.foes.map((f) => [f.id, f.kind, round(f.x), round(f.z), round(f.a), round(f.life / f.full), (f.kind && f.load < 0.5 && f.born <= 0 ? 1 : 0) + (f.stomp > 0 ? 2 : 0) + (t - f.hitAt < 120 ? 4 : 0) + (f.born > 0 ? 8 : 0)]),
+      k: this.pilots.map((p) => [round(p.r.x), round(p.r.z), round(p.r.a), Math.ceil(p.life), (p.r.down > 0 ? 1 : 0) + (p.r.dash > 0 ? 2 : 0) + (t - p.firedAt < 200 ? 4 : 0) + (t - p.hitAt < 180 ? 8 : 0) + (p.shield > 0 || p.armor > 0 ? 16 : 0) + (p.strong > 0 ? 32 : 0), p.points]),
+      foes: this.foes.map((f) => [f.id, f.kind, round(f.x), round(f.z), round(f.a), round(f.life / f.full), (f.kind && f.load < 0.5 && f.born <= 0 ? 1 : 0) + (f.stomp > 0 ? 2 : 0) + (t - f.hitAt < 120 ? 4 : 0) + (f.born > 0 ? 8 : 0) + (this.ice > 0 && f.kind !== 2 ? 16 : 0)]),
       shots: this.shots.map((s) => [s.id, round(s.x), round(s.z), round(s.a), s.from]),
       gifts: this.gifts.map((g) => [round(g.x), round(g.z), g.kind]),
       pulses: this.pulses.map((p) => [p.id, round(p.x), round(p.z), p.who]),

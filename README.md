@@ -98,7 +98,7 @@ La skin cambia el fondo y el adorno del avatar, y la ven los demás en Amigos, l
 
 ### GMUs
 
-Son las monedas de manuGames. Se ganan jugando y solo sirven para desbloquear skins del perfil y estilos de los juegos: **no se compran, no se venden, no se regalan ni valen dinero**.
+Son las monedas de manuGames. Se ganan jugando y solo sirven para desbloquear skins del perfil, estilos de los juegos y skins con poder (ver [LOOPS](docs/LOOPS.md#skins-con-poder)): **no se compran, no se venden, no se regalan ni valen dinero**.
 
 - Terminar una partida de los juegos que viven aquí da 10; ganarle a alguien (también a la computadora), 30. Las metas del día y la campaña dan más. Solo a quien sigue conectado e hizo algo en la partida. superGMO, fightGMO y Quinto Asalto todavía no dan.
 - Los premios están en [`shared/coins.ts`](shared/coins.ts) y los precios en [`shared/skins.ts`](shared/skins.ts). La skin Clásica es gratis.

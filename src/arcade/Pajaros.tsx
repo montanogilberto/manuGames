@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { CARRY, fishAt, PER_SCHOOL, SCHOOLS, SEND_EVERY, sitesOf, soar, STEP, type News, type PajarosAct, type PajarosView } from '../../shared/arcade/pajaros.ts';
 import { groundAt, type Flyer, type Input, type MapId } from '../../shared/arcade/vuelo.ts';
+import { putGlow } from './looks.ts';
 import { net } from './net.ts';
 import { birdModel, fishingWorld, inThermal, signOf, surfaceAt, trailOf, under, type BirdModel } from './pajarosScene.ts';
 import { CALM, createStage, label, mix, mixAngle, NoGraphics, Timeline, turnTo, watchKeys, type Stage } from './scene.ts';
@@ -66,6 +67,7 @@ export default function Pajaros() {
     const names: THREE.Sprite[] = [];
     const birds: BirdModel[] = first.nicks.map((nick, i) => {
       const m = birdModel(i, world.parts);
+      putGlow(m.g, i, 6, 0);
       if (i !== me) { const l = label(nick); names[i] = l; l.position.y = 2.1; l.scale.multiplyScalar(1.25); m.g.add(l); }
       scene.add(m.g);
       return m;

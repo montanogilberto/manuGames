@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FIELD, TALL } from '../../shared/arcade/gol.ts';
+import { FIELD, PUDDLES, TALL } from '../../shared/arcade/gol.ts';
 import { randomOf } from '../../shared/arcade/land.ts';
 import { READY } from './gfx/bake.ts';
 import { floodShadows } from './floodShadows.ts';
@@ -35,6 +35,9 @@ export const SETTING: Setting = {
   grade: { exposure: 1.05, saturation: 1.15, contrast: 1.04, dark: [0.93, 0.99, 1.09], light: [1.02, 1, 0.98], bloom: 0.11, glow: 2.4, rays: 0, heat: 0 },
   volume: () => beams, near: 0.5, far: 500, ambient: 1.5, field: [27, 21],
 };
+/** With rain: a closed sky, more haze over the grass and colder colors. */
+const RAINY: Setting = { ...SETTING, weather: { ...SETTING.weather, clouds: 0.96, haze: 2.2, fog: 0.0034, thin: 0.045, dust: [0.34, 0.62, 1.15] }, grade: { ...SETTING.grade, saturation: 1.04, dark: [0.88, 0.98, 1.14], light: [0.98, 1, 1.02], bloom: 0.15 } };
+export const settingFor = (rain: boolean): Setting => (rain ? RAINY : SETTING);
 /** The strongest light, which gives the shadows. */
 export const FLOOD = { color: 0xf3f7ff, power: 3.3, from: new THREE.Vector3(-24, 40, 21) };
 
@@ -42,13 +45,27 @@ const TEAM = [0x12a566, 0xd93a34];
 const GRASS = [(FIELD.x + 9) * 2, (FIELD.z + 6) * 2] as const;
 
 /** Grass cut in stripes, and lines painted over it: worked out for each point, so they are sharp from anywhere. */
-function pitch(stage: Stage): THREE.Mesh {
+function pitch(stage: Stage, rain: boolean): THREE.Mesh {
   const turf = stage.bake.surface('turf');
   const m = new THREE.MeshStandardMaterial();
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, stage.bake.noise, { aMap: { value: turf.map }, aNormal: { value: turf.normal }, aOrm: { value: turf.orm } });
+    Object.assign(s.uniforms, stage.bake.noise, { uTime: stage.time, aMap: { value: turf.map }, aNormal: { value: turf.normal }, aOrm: { value: turf.orm } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position.xz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vAt; uniform sampler2D aMap, aNormal, aOrm; ${READY} vec3 landNormal; float landRough;
+    if (rain) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += shone;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vAt; uniform sampler2D aMap, aNormal, aOrm; ${READY} vec3 landNormal; float landRough; ${rain ? 'vec3 shone;' : ''}
+      ${rain ? /* glsl */`uniform float uTime;
+      // How much water there is: 0 on the grass, 1 in a puddle. The edge is uneven, as the ground is.
+      float water(vec2 p) { float edge = (cloudy2(p / 3.1 + 2.) - .5) * .7, d = -1.; ${PUDDLES.map(([x, z, r]) => `d = max(d, ${r.toFixed(2)} - length(p - vec2(${x.toFixed(2)}, ${z.toFixed(2)})));`).join(' ')} return smoothstep(-.12, .22, d + edge); }
+      // Each drop that falls opens a ring, in its own cell and at its own time.
+      vec2 drops(vec2 p) {
+        vec2 sum = vec2(0.);
+        for (int n = 0; n < 2; n++) {
+          vec2 q = p * (n == 0 ? 1.7 : 2.6) + float(n) * 7.3, cell = floor(q); vec3 h = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
+          float t = fract(uTime * (1.1 + h.z * .7) + h.x); vec2 d = fract(q) - (.3 + .4 * h.xy); float l = length(d);
+          sum += d / max(l, .02) * sin((l - t * .42) * 46.) * smoothstep(.09, 0., abs(l - t * .42)) * (1. - t);
+        }
+        return sum;
+      }` : ''}
       float boxLine(vec2 p, vec2 b) { vec2 d = abs(p) - b; return abs(length(max(d, 0.)) + min(max(d.x, d.y), 0.)); }`)
       .replace('#include <map_fragment>', /* glsl */`
         vec2 p = vAt, f = vec2(${FIELD.x.toFixed(1)}, ${FIELD.z.toFixed(1)}); float broad = cloudy(p / 60.); float wear = cloudy2(p / 14.);
@@ -64,7 +81,14 @@ function pitch(stage: Stage): THREE.Mesh {
         vec2 q = vec2(abs(p.x) - f.x, p.y); d = min(d, max(boxLine(q + vec2(2.5, 0.), vec2(2.5, 6.)), 0.)); d = min(d, max(length(q + vec2(3.6, 0.)) - .13, 0.));
         d = min(d, max(abs(length(q + vec2(3.6, 0.)) - 2.6), q.x + 5.)); d = min(d, max(abs(length(abs(p) - f) - .8), max(abs(p.x) - f.x, abs(p.y) - f.y)));
         float e = fwidth(d) + .012; float line = smoothstep(.075 + e, .075 - e, d) * smoothstep(.2, .45, wear + na.a * .35);
-        color = mix(color, vec3(.86, .9, .86), line * .93); diffuseColor.rgb *= color; vec2 bend = na.xy * 2. - 1.; landNormal = normalize(vec3(bend.x + (way - .5) * .16, 1., bend.y));`)
+        color = mix(color, vec3(.86, .9, .86), line * .93); diffuseColor.rgb *= color; vec2 bend = na.xy * 2. - 1.; landNormal = normalize(vec3(bend.x + (way - .5) * .16, 1., bend.y));
+        ${rain ? /* glsl */`// Wet, everything is darker and shines; the puddles are a mirror with rings.
+        float pool = water(p); diffuseColor.rgb = mix(diffuseColor.rgb * .74, diffuseColor.rgb * .3 + vec3(.012, .03, .045), pool); landRough = mix(landRough * .58, .05, pool); vec2 rings = drops(p) * smoothstep(.3, .9, pool);
+        landNormal = normalize(mix(landNormal, vec3(rings.x * .3, 1., rings.y * .3), pool));
+        // What the water gives back: the cold sky, and the lamps of the towers, sharp in the puddles and spread over the wet grass.
+        vec3 at = vec3(p.x, 0., p.y), back = reflect(normalize(at - cameraPosition), landNormal); float low = pow(1. - clamp(back.y, 0., 1.), 2.);
+        shone = pool * (vec3(.05, .085, .12) * (.2 + 1.5 * low + .9 * smoothstep(.35, .75, cloudy(back.xz * .55 + uTime * .004))) + vec3(.16, .22, .28) * clamp(rings.x * .5 + rings.y * .5, 0., 1.));
+        ${TOWERS.map(({ from: f }) => `{ float mu = max(0., dot(back, normalize(vec3(${f.x.toFixed(1)}, ${f.y.toFixed(1)}, ${f.z.toFixed(1)}) - at))); shone += vec3(.86, .95, 1.1) * (pool * (pow(mu, 420.) * 5. + pow(mu, 40.) * .3) + (1. - pool) * pow(mu, 16.) * .07); }`).join(' ')}` : ''}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = landRough;').replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(landNormal, 0.)).xyz);');
   };
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(...GRASS).rotateX(-Math.PI / 2), m);
@@ -194,7 +218,7 @@ function trophy(stage: Stage, side: 1 | -1, gold: THREE.Material, wet: THREE.Mat
 }
 
 /** Everything that is not a player or the ball. */
-export function stadium(stage: Stage) {
+export function stadium(stage: Stage, rain = false) {
   const { quality } = stage;
   const g = new THREE.Group();
   const goals = [goal(-1, stage), goal(1, stage)];
@@ -207,7 +231,7 @@ export function stadium(stage: Stage) {
   /** Prints on the wet grass, and earth that comes up. */
   const prints = decals({ shape: 'foot', count: quality.tier === 'low' ? 60 : 260, life: 14 }, stage.time);
   g.add(shadows.mesh, prints.mesh);
-  g.add(pitch(stage), ...goals.map((o) => o.g), ...boards(stage.time, wet));
+  g.add(pitch(stage, rain), ...goals.map((o) => o.g), ...boards(stage.time, wet));
   const concrete = plain(0.88);
   const around = new THREE.Mesh(dye(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2).translate(0, -0.06, 0), '#39424a'), concrete);
   around.receiveShadow = true;
@@ -241,6 +265,7 @@ export function stadium(stage: Stage) {
   const cloth = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { uTime: stage.time }, vertexShader: 'uniform float uTime; varying float vS; void main() { vec3 p = position; float k = uv.x; p.z += sin(uv.x * 5. - uTime * 7.) * .09 * k; vS = .8 + .3 * cos(uv.x * 5. - uTime * 7.) * k; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }', fragmentShader: 'varying float vS; void main() { gl_FragColor = vec4(vec3(.95, .42, .03) * vS, 1.); }' });
   for (const x of [-1, 1]) for (const z of [-1, 1]) { const pole = new THREE.Mesh(dye(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 8), '#f2f2ee'), concrete); pole.position.set(x * FIELD.x, 0.75, z * FIELD.z); const f = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.36, 8, 2).translate(0.275, 0.55, 0), cloth); pole.add(f); g.add(pole); }
   g.add(drift({ count: Math.round(280 * quality.detail), color: new THREE.Color(0.8, 0.9, 1), size: 0.045, wind: [0.4, 0.06, 0.2], box: [50, 16, 50], alpha: 0.4 }, stage.time));
+  if (rain) g.add(drift({ count: Math.round(9500 * quality.detail), color: new THREE.Color(0.72, 0.82, 0.95), size: 0.022, wind: [1.6, -19, 0.9], box: [74, 34, 74], alpha: 0.5, streak: 24 }, stage.time));
   return { g, goals, shadows, prints, /** How happy each half is, from 0 to 1. */ joy: uJoy.value, /** The crystals of the cups turn. */ move(now: number) { for (const c of cups) c.move(now); } };
 }
 

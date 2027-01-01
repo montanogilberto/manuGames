@@ -85,6 +85,22 @@ function Hud.button(parent: Instance, anchor: Vector2, at: At, w: number, h: num
 	place(b, parent, anchor, at, w, h)
 	return b
 end
+-- Un aviso corto de lo que acaba de pasar. Con texto lo muestra; con el tiempo, lo quita.
+function Hud.cry(parent: Instance): (string?, number?) -> ()
+	local t = Hud.text(parent, Vector2.new(0.5, 0.5), { 0.5, 0.2, 0, 0 }, 1000, 70, "", 50, nil, nil, true)
+	Hud.outline(t, 4)
+	local left = 0
+	return function(text: string?, dt: number?)
+		if text then
+			t.Text, left = text, 1.3
+		elseif left > 0 then
+			left -= dt or 0
+			if left <= 0 then
+				t.Text = ""
+			end
+		end
+	end
+end
 -- Una capa que ocupa toda la pantalla, para mostrar o quitar varias cosas juntas.
 function Hud.layer(): Frame
 	local f = Instance.new("Frame")

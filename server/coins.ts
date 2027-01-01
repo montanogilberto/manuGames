@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { EFFECTS, isEffect, SLOTS_OF, type EffectId } from '../shared/arcade/effects.ts';
 import { advance, isLook, levelOf, lookOf, newProgress, ownsLook, type LookId, type News, type Played, type Progress } from '../shared/arcade/progress.ts';
 import { isArcade, type ArcadeId } from '../shared/arcade/protocol.ts';
 import { FINISHED, WON, type CoinsAnswer, type CoinsError, type Purse } from '../shared/coins.ts';
@@ -18,9 +19,9 @@ export class CoinsRefusal extends Error {
   constructor(code: CoinsError) { super(code); this.code = code; }
 }
 
-interface Content { id: string; coins: number; owned: SkinId[]; games: Partial<Record<ArcadeId, Progress>> }
+interface Content { id: string; coins: number; owned: SkinId[]; effects: EffectId[]; using: EffectId[]; games: Partial<Record<ArcadeId, Progress>> }
 /** What others may see of someone in a game. */
-export interface Card { level: number; look: LookId; /** Stages passed. */ stage: number }
+export interface Card { level: number; look: LookId; /** Stages passed. */ stage: number; /** Looks of their powers. */ effects: EffectId[] }
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 
 /** What a seat wins. Playing alone is not winning, and neither is a draw of everyone. */
@@ -49,7 +50,7 @@ export class Coins {
   private sign(body: string): Buffer { return createHmac('sha256', this.secret).update(body).digest(); }
   private pack(content: Content): Purse {
     const body = Buffer.from(JSON.stringify(content)).toString('base64url');
-    return { wallet: `${body}.${this.sign(body).toString('base64url')}`, coins: content.coins, owned: content.owned, games: content.games };
+    return { wallet: `${body}.${this.sign(body).toString('base64url')}`, coins: content.coins, owned: content.owned, effects: content.effects, using: content.using, games: content.games };
   }
   private read(wallet: unknown): Content | null {
     if (!this.on || typeof wallet !== 'string') return null;
@@ -57,8 +58,9 @@ export class Coins {
     const given = Buffer.from(signature, 'base64url');
     const real = this.sign(body);
     if (rest.length || given.length !== real.length || !timingSafeEqual(given, real)) return null;
-    const { id, coins, owned, games = {} } = JSON.parse(Buffer.from(body, 'base64url').toString()) as Content;
-    return { id, coins, owned: owned.filter(isSkin), games };
+    // A wallet from before the effects has none.
+    const { id, coins, owned, effects = [], using = [], games = {} } = JSON.parse(Buffer.from(body, 'base64url').toString()) as Content;
+    return { id, coins, owned: owned.filter(isSkin), effects: effects.filter(isEffect), using: using.filter(isEffect), games };
   }
   private need(wallet: unknown): Content {
     if (!this.on) throw new CoinsRefusal('OFF');
@@ -70,7 +72,7 @@ export class Coins {
   /** The wallet of this browser, or a new one when it has none that is valid. */
   open(wallet: unknown): CoinsAnswer {
     if (!this.on) return { on: false };
-    return { on: true, ...this.pack(this.read(wallet) ?? { id: randomBytes(12).toString('base64url'), coins: 0, owned: [], games: {} }) };
+    return { on: true, ...this.pack(this.read(wallet) ?? { id: randomBytes(12).toString('base64url'), coins: 0, owned: [], effects: [], using: [], games: {} }) };
   }
 
   /** A prize for whoever gets this text, with the match that won it. null when there is none. */
@@ -113,12 +115,23 @@ export class Coins {
     if (content.coins < price) throw new CoinsRefusal('NOT_ENOUGH');
     return this.pack({ ...content, coins: content.coins - price, games: { ...content.games, [game]: { ...mine, k: [...mine.k, look], on: look } } });
   }
+  /** Puts on another look for a power, instead of the one it had, or takes it off. If it is not owned yet, it is bought first. */
+  effect(wallet: unknown, effect: unknown, on: unknown): Purse {
+    const content = this.need(wallet);
+    if (!isEffect(effect) || typeof on !== 'boolean') throw new CoinsRefusal('BAD_REQUEST');
+    if (!on) return this.pack({ ...content, using: content.using.filter((e) => e !== effect) });
+    const { slot, price } = EFFECTS[effect];
+    const using = [...content.using.filter((e) => EFFECTS[e].slot !== slot), effect];
+    if (content.effects.includes(effect)) return this.pack({ ...content, using });
+    if (content.coins < price) throw new CoinsRefusal('NOT_ENOUGH');
+    return this.pack({ ...content, coins: content.coins - price, effects: [...content.effects, effect], using });
+  }
   /** Someone in a game, from their wallet. null when it cannot be read. */
   card(wallet: unknown, game: ArcadeId): Card | null {
     const content = this.read(wallet);
     if (!content) return null;
     const p = content.games[game] ?? newProgress();
-    return { level: levelOf(p.x).level, look: isLook(p.on) && ownsLook(p, p.on) ? p.on : 'clasico', stage: p.s };
+    return { level: levelOf(p.x).level, look: isLook(p.on) && ownsLook(p, p.on) ? p.on : 'clasico', stage: p.s, effects: content.using.filter((e) => SLOTS_OF[game].includes(EFFECTS[e].slot)) };
   }
   /** The skin others will see: one that is not owned is replaced by the plain one. What is not a skin passes, to be refused later. */
   wears(skin: unknown, wallet: unknown): unknown {
@@ -139,12 +152,13 @@ export function coinsHandler(coins: Coins, { trustProxy = false, callsPerMinute 
     try {
       if (req.method !== 'POST') throw new CoinsRefusal('NOT_FOUND');
       calls.check(address(req));
-      const { wallet, prize, skin, game, look } = await readBody(req, MAX_BODY);
+      const { wallet, prize, skin, game, look, effect, on } = await readBody(req, MAX_BODY);
       switch ((req.url ?? '').split('?')[0]) {
         case '/api/coins/open': return reply(200, coins.open(wallet));
         case '/api/coins/claim': return reply(200, coins.claim(wallet, prize));
         case '/api/coins/buy': return reply(200, coins.buy(wallet, skin));
         case '/api/coins/look': return reply(200, coins.look(wallet, game, look));
+        case '/api/coins/effect': return reply(200, coins.effect(wallet, effect, on));
         default: throw new CoinsRefusal('NOT_FOUND');
       }
     } catch (e) {

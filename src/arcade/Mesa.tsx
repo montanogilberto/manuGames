@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CARDS, FACES, isKing, ownerOf, type DamasView, type LoteriaView, type MemoramaView, type MesaAct, type MesaView } from '../../shared/arcade/mesa.ts';
 import { Backdrop, cheer } from './Backdrop.tsx';
 import { MesaTable, solid } from './MesaTable.tsx';
+import { shine } from './shine.ts';
 import { net, useNet } from './net.ts';
 import { sound } from './sound.ts';
 
@@ -9,7 +10,7 @@ const act = (a: MesaAct) => net.act(a);
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 function Scores({ nicks, me, turn, notes }: { nicks: string[]; me: number; turn?: number; notes: string[] }) {
-  return <ul className="scores">{nicks.map((nick, i) => <li key={nick} data-turn={turn === i || undefined}><span>{i === me ? 'Tú' : nick}</span><b>{notes[i]}</b></li>)}</ul>;
+  return <ul className="scores">{nicks.map((nick, i) => <li key={nick} data-turn={turn === i || undefined} {...shine(i)}><span>{i === me ? 'Tú' : nick}</span><b>{notes[i]}</b></li>)}</ul>;
 }
 
 function Loteria({ v }: { v: LoteriaView }) {

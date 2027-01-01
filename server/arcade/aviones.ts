@@ -1,5 +1,7 @@
+import type { EffectId } from '../../shared/arcade/effects.ts';
 import { advance, aim, COOL, HURT, progress, RING_R, RINGED, routeOf, SHOT, startPlane, type AvionesView, type Plane, type Play, type Route } from '../../shared/arcade/aviones.ts';
 import { COUNTDOWN_MS, IDLE, MAPS, pilot, PLANE, SEATS, SEND_EVERY, STEP, turnTo, type Input, type MapId, type Wings } from '../../shared/arcade/vuelo.ts';
+import { PAINTED, REST } from './perks.ts';
 import type { Kind, Match, Outcome } from './rooms.ts';
 
 const STEP_MS = STEP * 1000;
@@ -36,6 +38,7 @@ export class Flights implements Match {
   private id = 0;
   private t = -COUNTDOWN_MS;
   private closesAt: number;
+  private readonly skins: (readonly EffectId[])[] = [];
   private over = false;
   constructor(nicks: string[], people: number, { map, play, laps = 3, minutes = 2 }: { map: MapId; play: Play; laps?: number; minutes?: number }, skill = 0.5, random: () => number = Math.random) {
     this.nicks = nicks; this.route = routeOf(map); this.play = play; this.laps = laps; this.long = minutes * 60_000; this.random = random;
@@ -50,6 +53,7 @@ export class Flights implements Match {
     });
   }
 
+  gift(seat: number, skins: readonly EffectId[]): void { this.skins[seat] = skins; if (skins.includes('fenix')) this.planes[seat]!.k.charge = 1; }
   act(seat: number, { n, i }: Record<string, unknown>): void {
     const f = this.planes[seat];
     if (!f || f.bot || f.done !== null || !Number.isSafeInteger(n) || !Array.isArray(i) || i.length > QUEUE) return;
@@ -123,6 +127,9 @@ export class Flights implements Match {
 
   private go(f: Flight, input: Input): void {
     const did = advance(f.k, input, this.route, this.play, f.wings);
+    const skins = this.skins[this.planes.indexOf(f)];
+    if (skins?.includes('fenix') && !f.k.pushing) f.k.charge = Math.min(1, f.k.charge + REST * STEP);
+    if (skins?.includes('fantasma')) { f.k.spin = Math.min(f.k.spin, PAINTED); f.k.slow = Math.min(f.k.slow, PAINTED); }
     if (did & SHOT && f.done === null) this.shoot(this.planes.indexOf(f));
     if (did & RINGED && this.play === 'carrera' && f.done === null && f.k.rings >= this.laps * this.route.rings.length) {
       f.done = Math.max(1, Math.round(this.t));
