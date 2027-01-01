@@ -24,6 +24,7 @@ export const SETTINGS: Record<ArcadeId, Record<string, Setting>> = {
     size: { label: 'Equipos', values: { 2: '2 contra 2', 1: '1 contra 1', 3: '3 contra 3' } },
     sides: { label: 'Las personas juegan', values: { contra: 'Unas contra otras', juntas: 'En el mismo equipo' } },
     minutes: { label: 'Duración', values: { 2: '2 minutos', 3: '3 minutos', 5: '5 minutos' } },
+    referee: { label: 'Árbitro', values: { faltas: 'Faltas y tarjetas', todo: 'También fuera de lugar', no: 'Sin árbitro' } },
     weather: { label: 'Clima', values: { despejado: 'Despejado', lluvia: 'Lluvia' } },
     powers: { label: 'Poderes', values: { si: 'Con poderes', no: 'Sin poderes' } },
     bots: BOTS,

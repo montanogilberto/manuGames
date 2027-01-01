@@ -20,7 +20,7 @@ Valen para todos los juegos que viven aquí. Las reglas están en [`shared/arcad
 | Juego | Qué lo hace divertido | Qué cuenta para el progreso |
 | --- | --- | --- |
 | kartGMO | Derrapar para salir con turbo y usar objetos en el momento justo | Rivales superados |
-| golGMO | Pases y tiros rápidos en equipo; con lluvia (opción **Clima**) el balón patina, los charcos lo frenan y cuesta más girar | Goles |
+| golGMO | Pases y tiros rápidos en equipo; con árbitro (opción **Árbitro**) hay faltas, tarjetas y penales; con lluvia (opción **Clima**) el balón patina, los charcos lo frenan y cuesta más girar | Goles |
 | basketGMO | Soltar el tiro en el punto verde, bloquear y robar | Puntos |
 | avionesGMO | Encadenar aros para llenar el turbo, y combates con pintura | Aros y aciertos |
 | pajarosGMO | Planear, buscar corrientes de aire y llevar peces al nido | Peces entregados |

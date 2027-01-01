@@ -33,8 +33,8 @@ const HELP: Record<ArcadeId, () => string[]> = {
     ? ['El kart acelera solo. Da vuelta con los botones de la izquierda.', 'Mantén Derrapar en una curva y suelta para salir con turbo.', 'Pasa por las cajas y toca el objeto para usarlo: escudo, rayo, pastel volador, globo de agua, súper velocidad y más.']
     : ['Flechas o WASD para manejar.', 'Mantén Espacio en una curva para derrapar; al soltar sales con turbo.', 'Pasa por las cajas y usa el objeto con E o Mayús: escudo, rayo, pastel volador, globo de agua, súper velocidad y más.'],
   golgmo: () => touch
-    ? ['Muévete con el dedo en la mitad izquierda de la pantalla.', 'Tirar apunta a la portería si la tienes enfrente. Mantenlo para cargar un tiro más fuerte.', 'Pasar busca a tu equipo; mantenlo para un pase alto.', 'Barrida le quita el balón al rival que tengas cerca.', 'Junta las burbujas de colores y toca Poder: súper tiro, súper pase, rayo o hielo.']
-    : ['Flechas o WASD para moverte.', 'Espacio para tirar y E para pasar. Mantén la tecla para un tiro más fuerte o un pase alto.', 'Q para barrerte y quitar el balón.', 'Junta las burbujas de colores y usa el poder con F: súper tiro, súper pase, rayo o hielo.'],
+    ? ['Muévete con el dedo en la mitad izquierda de la pantalla.', 'Tirar apunta a la portería si la tienes enfrente. Mantenlo para cargar un tiro más fuerte.', 'Pasar busca a tu equipo; mantenlo para un pase alto.', 'Barrida le quita el balón al rival que tengas cerca.', 'Junta las burbujas de colores y toca Poder: súper tiro, súper pase, rayo o hielo.', 'Con árbitro, barrerte por detrás o sin el balón es falta, y dentro del área es penal. Con dos amarillas sales 15 segundos.', 'Con lluvia el balón patina, los charcos lo frenan y cuesta más girar.']
+    : ['Flechas o WASD para moverte.', 'Espacio para tirar y E para pasar. Mantén la tecla para un tiro más fuerte o un pase alto.', 'Q para barrerte y quitar el balón.', 'Junta las burbujas de colores y usa el poder con F: súper tiro, súper pase, rayo o hielo.', 'Con árbitro, barrerte por detrás o sin el balón es falta, y dentro del área es penal. Con dos amarillas sales 15 segundos.', 'Con lluvia el balón patina, los charcos lo frenan y cuesta más girar.'],
   basketgmo: () => touch
     ? ['Muévete con el dedo en la mitad izquierda de la pantalla.', 'Mantén Tirar y suelta cuando la barra esté en verde. De lejos vale 3.', 'Sin el balón, Tirar salta a bloquear y Robar le quita el balón a quien tengas cerca.', 'Junta las burbujas de colores y toca Poder: súper tiro, súper salto, rayo o hielo.']
     : ['Flechas o WASD para moverte.', 'Mantén Espacio para tirar y suelta en verde; E para pasar. De lejos vale 3.', 'Sin el balón, Espacio salta a bloquear y Q le quita el balón a quien tengas cerca.', 'Junta las burbujas de colores y usa el poder con F: súper tiro, súper salto, rayo o hielo.'],
@@ -151,7 +151,7 @@ function Lobby({ room, warming }: { room: RoomView; warming: boolean }) {
               <div className="field" key={name} role="group" aria-label={s.label}>
                 <span>{s.label}</span>
                 <div className="chips">{Object.entries(s.values).map(([value, text]) => (
-                  <button type="button" key={value} aria-pressed={room.options[name] === value} disabled={!host || doing !== null} onClick={() => net.setOptions({ ...room.options, [name]: value })}>{text}</button>
+                  <button type="button" key={value} aria-pressed={room.options[name] === value} disabled={!host || doing !== null} onClick={() => { /* The server does not answer when nothing changes. */ if (room.options[name] !== value) net.setOptions({ ...room.options, [name]: value }); }}>{text}</button>
                 ))}</div>
               </div>
             ))}

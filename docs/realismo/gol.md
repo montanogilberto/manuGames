@@ -44,4 +44,29 @@ Tests: `server/gol-realism.test.ts`. Not verified: a real phone, and how the sou
 
 Balance with 24 matches of the computer per size, 2 minutes, skill 0.5: 3.5 goals (1 v 1), 5.7 (2 v 2), 5.5 (3 v 3); before, 8.8, 8.9 and 5.5.
 A scripted person that only taps won 53 %, 20 %, 43 % and 20 % of its matches (1 v 1 at 0 and 0.35, 2 v 2 at 0.5, 3 v 3 at 0.75); before, 40 %, 15 %, 55 % and 18 %. Loading its shots: 90 %, 60 %, 83 % and 63 %.
-Tests: `server/gol-play.test.ts`. Not made yet: weather, fouls and offside, replays.
+Tests: `server/gol-play.test.ts`. Not made yet: replays, corners and throw-ins (the boards keep the ball in play), handballs.
+
+## The referee (option **Árbitro**)
+
+`faltas` is the default; `todo` adds offside; `no` is how it was before. The rules are in `server/arcade/golLaw.ts`, and `gol.ts` stops the match (phases `foul` and `set`).
+
+| Part | What it does |
+|---|---|
+| Fouls | a slide from behind, or at a rival who has not got the ball. From the front and from the side it is clean |
+| Advantage | the whistle waits up to 1.1 s: if the same team keeps the ball, play goes on |
+| Cards | yellow: right behind, far from the ball, or the fourth foul. Red: the second yellow, or stopping whoever was alone with the keeper. Red is 15 s out, not the whole match |
+| Restarts | rivals at 4 m, the clock stopped, 6 s to kick. Penalty from 5 m: the stick chooses the side and the keeper guesses |
+| Offside | as in football, with half a meter of doubt for the attack. The ring of the player turns orange |
+| Image | `src/arcade/referee.ts`: a referee who follows the play and shows the card. Only for the eyes: nobody runs into it |
+
+Computer against computer, 16 matches of 2 minutes: 1 to 3 fouls, about one yellow or less, and a penalty every 3 to 10 matches. A scripted person who slides all the time wins 50, 33, 63 and 57 % of matches with a referee; without one, 100, 100, 87 and 77 %.
+
+## Rain (option **Clima**)
+
+| Part | Files | What it does |
+|---|---|---|
+| Ground | `ball.ts` (`WET`, `PUDDLE`), `shared/arcade/gol.ts` (`PUDDLES`, `soilAt`) | wet grass: the ball skids and runs farther; a puddle stops it. Six puddles, in pairs, the same for the server and the screen |
+| Players | `legs.ts` (`grip`), `server/arcade/gol.ts` (`RAIN`) | longer to start, stop and turn; slower in the water; longer slides; the keeper holds fewer balls |
+| Image and sound | `stadium.ts`, `Gol.tsx`, `gfx/space.ts` | closed sky and cold haze, drops, puddles that reflect the lamps with rings, splashes of feet and ball, sound of rain |
+
+24 matches of the computer per size, skill 0.5: 3.6, 4.2 and 5.3 goals. A scripted person that taps wins 47 %, 30 %, 27 % and 27 %. Frames per second with rain were not measured well: the Mac was busy.
