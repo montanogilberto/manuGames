@@ -21,7 +21,7 @@ export type Track = {
 }
 export type Kart = {
 	x: number, z: number, a: number, vx: number, vz: number, at: number, run: number, lat: number,
-	boost: number, spin: number, drift: number, item: string, held: boolean, top: number,
+	boost: number, spin: number, shield: number, slow: number, rush: number, drift: number, item: string, held: boolean, top: number,
 }
 export type Input = { number } -- dirección, acelerar, frenar o derrapar, usar
 
@@ -119,7 +119,20 @@ function Rules.trackOf(id: string): Track
 	return track
 end
 
-Rules.ITEMS = { "turbo", "aguacate", "trompo" }
+-- Lo que sale de las cajas (`doble` es lo que queda de un `triple`). A quien va adelante le toca con qué defenderse; a quien va atrás, con qué alcanzar.
+Rules.ITEMS = {
+	front = { "aguacate", "escudo", "aguacate", "turbo", "escudo" },
+	middle = { "turbo", "trompo", "escudo", "pastel", "triple", "globo", "cambio" },
+	back = { "triple", "rayo", "super", "pastel", "cambio", "globo", "super" },
+}
+-- Segundos que dura el escudo, que frena un rayo y que dura la súper velocidad.
+local SHIELD = 9
+Rules.SLOWED = 1.8
+local RUSH = 3.5
+-- Segundos que tarda en reventar un globo de agua, y metros que alcanza.
+Rules.FUSE = 1.1
+Rules.BLAST = 7
+Rules.GAP = GAP
 Rules.IDLE = { 0, 0, 0, 0 } :: Input
 
 function Rules.gridKart(track: Track, place: number, top: number): Kart
@@ -128,7 +141,7 @@ function Rules.gridKart(track: Track, place: number, top: number): Kart
 	local lat = if place % 2 == 1 then 3 else -3
 	local s = spot(track, back, lat)
 	local at = back % track.n
-	return { x = s.x, z = s.z, a = track.a[at + 1], vx = 0, vz = 0, at = at, run = back, lat = lat, boost = 0, spin = 0, drift = 0, item = "", held = false, top = top }
+	return { x = s.x, z = s.z, a = track.a[at + 1], vx = 0, vz = 0, at = at, run = back, lat = lat, boost = 0, spin = 0, shield = 0, slow = 0, rush = 0, drift = 0, item = "", held = false, top = top }
 end
 
 -- Busca el punto más cercano de la pista, cuenta la distancia y mantiene al kart entre los muros.
@@ -165,6 +178,16 @@ local function settle(k: Kart, track: Track)
 end
 Rules.settle = settle
 
+-- Qué tan rápido se pierde la velocidad de lado. Las llantas agarran si resbalan poco; si se les exige más se sueltan, y en lo blando ceden antes.
+local function sideGrip(side: number, drifting: boolean, soft: boolean): number
+	if drifting then
+		return if soft then 1.8 else 2.2
+	end
+	local t = math.clamp((math.abs(side) - 6.5) / 8, 0, 1)
+	local hold = 8 - 3 * t * t * (3 - 2 * t)
+	return if soft then hold * 0.62 else hold
+end
+
 local MAX = 29
 -- Un paso. Cambia `k` y devuelve lo que se lanzó, para que el servidor lo ponga en la pista.
 function Rules.drive(k: Kart, input: Input, track: Track): string
@@ -172,22 +195,30 @@ function Rules.drive(k: Kart, input: Input, track: Track): string
 	local thrown = ""
 	local free = k.spin <= 0
 	if use and not k.held and k.item ~= "" and free then
-		if k.item == "turbo" then
+		local item = k.item
+		k.item = if item == "triple" then "doble" elseif item == "doble" then "turbo" else ""
+		if item == "escudo" then
+			k.shield = SHIELD
+		elseif item == "super" then
+			k.rush, k.slow = RUSH, 0
+		elseif item == "turbo" or item == "triple" or item == "doble" then
 			k.boost = 1.6
 		else
-			thrown = k.item
+			thrown = item
 		end
-		k.item = ""
 	end
 	k.held = use
 	k.boost = math.max(0, k.boost - STEP)
 	k.spin = math.max(0, k.spin - STEP)
+	k.shield = math.max(0, k.shield - STEP)
+	k.slow = math.max(0, k.slow - STEP)
+	k.rush = math.max(0, k.rush - STEP)
 
 	local fx, fz = math.sin(k.a), math.cos(k.a)
 	local ahead = k.vx * fx + k.vz * fz
 	local side = k.vx * -fz + k.vz * fx -- a la derecha
 	local grass = math.abs(k.lat) > track.half
-	local max = (if k.boost > 0 then 41 elseif grass then 13 else MAX) * k.top
+	local max = (if k.rush > 0 then 47 elseif k.slow > 0 then (if grass then 11 else 17) elseif k.boost > 0 then 41 elseif grass then 13 else MAX) * k.top
 	local drifting = free and brake and math.abs(steer) > 0.3 and ahead > 14
 	if drifting then
 		-- Cambiar de lado empieza de nuevo.
@@ -202,7 +233,9 @@ function Rules.drive(k: Kart, input: Input, track: Track): string
 		ahead *= 1 - 2.2 * STEP
 	elseif brake and not drifting then
 		ahead = math.max(-8, ahead - 38 * STEP)
-	elseif k.boost > 0 then
+	elseif k.rush > 0 then
+		ahead += 60 * STEP
+	elseif k.boost > 0 and k.slow <= 0 then
 		ahead += 45 * STEP
 	elseif gas and ahead < max then
 		ahead += (if ahead < 12 then 22 else 13) * STEP
@@ -212,12 +245,12 @@ function Rules.drive(k: Kart, input: Input, track: Track): string
 	if ahead > max then
 		ahead = math.max(max, ahead - 40 * STEP)
 	end
-	side *= math.exp(-(if drifting then 2.2 else 8) * STEP)
+	side *= math.exp(-sideGrip(side, drifting, grass) * STEP)
 
 	-- Contra un muro no hay velocidad, pero se debe poder girar y salir.
 	local grip = math.min(1, math.max(math.abs(ahead) / 9, if gas or brake then 0.5 else 0))
 	if free then
-		k.a -= steer * (if ahead < -1 then -1 else 1) * (if drifting then 2.35 else 1.75) * grip * STEP
+		k.a -= steer * (if ahead < -1 then -1 else 1) * (if drifting then 2.35 elseif k.rush > 0 then 2.2 else 1.75) * grip * STEP
 	end
 	-- La velocidad guarda su dirección mientras el kart gira: por eso derrapa.
 	k.vx = fx * ahead - fz * side

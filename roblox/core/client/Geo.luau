@@ -107,6 +107,21 @@ function Geo.puffs(part: BasePart, spark: boolean, color: Color3): ParticleEmitt
 	return e
 end
 
+-- Un estallido de chispas en un lugar.
+function Geo.burst(parent: Instance, x: number, y: number, z: number, color: Color3, many: number)
+	local p = Geo.box(parent, 0.5, 0.5, 0.5, CFrame.new(x, y, z), color)
+	p.Transparency = 1
+	local e = Geo.puffs(p, true, color)
+	e.Speed = NumberRange.new(8, 26)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Lifetime = NumberRange.new(0.4, 0.8)
+	e.Size = NumberSequence.new(1.2, 0)
+	e:Emit(many)
+	task.delay(1, function()
+		p:Destroy()
+	end)
+end
+
 -- Un cuerpo hecho de piezas que siguen a sus articulaciones. Las articulaciones se cambian en `at` y `flush` mueve todo junto.
 local Rig = {}
 Rig.__index = Rig
