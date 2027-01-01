@@ -35,10 +35,10 @@ local function capsule(folder: Instance, kind: string, x: number, y: number, z: 
 	ball.Transparency = 0.5
 	local ring = rig:add("floor", Geo.cylinder(rig.model, 0.85, 0.05, CFrame.new(0, 0.05, 0), p.color, M.Neon))
 	ring.Transparency = 0.4
-	-- Su dibujo siempre ve hacia la cámara.
+	-- Su dibujo siempre ve hacia la cámara, pegado al frente de la cápsula.
 	local gui = Instance.new("BillboardGui")
 	gui.Size = UDim2.fromScale(3.4, 3.4)
-	gui.AlwaysOnTop = true
+	gui.StudsOffset = Vector3.new(0, 0, 2.3)
 	gui.MaxDistance = 220
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.fromScale(1, 1)

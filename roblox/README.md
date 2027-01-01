@@ -10,17 +10,26 @@ Son los mismos juegos de `/jugar/`, rehechos en Luau. Cada uno es un lugar apart
 
 Al entrar se vota el mapa; luego vienen la partida, los resultados y otra votación. Los lugares libres los juega la computadora, y quien llega a media partida toma uno de esos. Si un servidor tiene más de 6 personas, las demás miran.
 
+## Poderes
+
+Los mismos de la web, con los mismos números; los usa también la computadora.
+
+- **kartGMO**: salen de las cajas y se usan con E. Aguacate, trompo, pastel volador, globo de agua, rayo, cambio de lugar, escudo, turbo, turbo × 3 y súper velocidad. A quien va adelante le tocan más para defenderse; a quien va atrás, para alcanzar.
+- **patinetaGMO**: se juntan en cápsulas del piso y se usan con F: rayo, súper salto y hielo. Con Q se empuja a quien esté junto. En el teléfono cada uno tiene su botón.
+
+No están las skins con ventaja, porque aquí no hay GMUs ni tienda.
+
 ## Cómo está hecho
 
 | Parte | Dónde |
 | --- | --- |
 | Reglas: las mismas de `shared/arcade/kart.ts` y `skate.ts`, con los mismos números | `kart/Rules.luau`, `skate/Rules.luau` |
-| Partidas; el servidor decide todo | `kart/Match.luau`, `skate/Match.luau` |
+| Partidas; el servidor decide todo | `kart/Match.luau`, `skate/Match.luau`, `skate/Powers.luau` |
 | Votación, lugares y guardado | `core/server/` |
 | Cámara, controles, textos y predicción | `core/client/` |
 | Mundo, modelos y pantalla de cada juego | `kart/client/`, `skate/client/` |
 
-Si cambias una regla en TypeScript, cámbiala también aquí: `./test.sh` compara las dos paso por paso y avisa si ya no dan lo mismo.
+Si cambias una regla o un poder en TypeScript, cámbialo también aquí: `./test.sh` compara las reglas paso por paso, y carreras y rondas enteras con poderes, y avisa si ya no dan lo mismo.
 
 ## Armar y probar
 
