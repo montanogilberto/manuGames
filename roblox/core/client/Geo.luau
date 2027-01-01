@@ -160,5 +160,7 @@ Geo.COLORS = {
 	Color3.fromHex("e63b32"), Color3.fromHex("2f7de1"), Color3.fromHex("f2b81f"),
 	Color3.fromHex("20b26b"), Color3.fromHex("9a4fd6"), Color3.fromHex("ff7f2a"),
 }
+-- Los equipos de los juegos de balón: verde y rojo.
+Geo.TEAMS = { Color3.fromHex("12a566"), Color3.fromHex("d93a34") }
 
 return Geo

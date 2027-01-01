@@ -64,6 +64,13 @@ roblox.implementMethod("Instance", "WaitForChild", function(o, name)
 end)
 roblox.implementMethod("Sound", "Play", function() end)
 roblox.implementMethod("ParticleEmitter", "Emit", function() end)
+-- Hacia dónde ve la cámara en un punto de la pantalla.
+roblox.implementMethod("Camera", "ViewportPointToRay", function(o, x, y)
+	local size, cf = o.ViewportSize, o.CFrame
+	local tall = math.tan(math.rad(o.FieldOfView) / 2)
+	local dir = cf.LookVector + cf.RightVector * ((x / size.X * 2 - 1) * tall * size.X / size.Y) + cf.UpVector * ((1 - y / size.Y * 2) * tall)
+	return { Origin = cf.Position, Direction = dir.Unit }
+end)
 
 roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, cfs)
 	assert(#parts == #cfs, "faltan posiciones")
@@ -218,7 +225,7 @@ function World.join(self: any, name: string, id: number, touch: boolean?)
 			end)
 		end }
 	end
-	local guest = setmetatable({ world = self, player = player, gui = gui, events = events, keys = {}, held = {}, frame = signal(), began = signal(), ended = signal(), tree = tree }, Guest) :: any
+	local guest = setmetatable({ world = self, player = player, gui = gui, events = events, keys = {}, held = {}, mouse = roblox.Vector2.new(640, 200), frame = signal(), began = signal(), ended = signal(), tree = tree }, Guest) :: any
 	self.guests[player] = guest
 	local real = tree:GetService("ReplicatedStorage")
 	local camera = roblox.Instance.new("Camera")
@@ -238,9 +245,18 @@ function World.join(self: any, name: string, id: number, touch: boolean?)
 		StarterGui = { SetCoreGuiEnabled = function() end },
 		SoundService = roblox.Instance.new("Folder"),
 		UserInputService = {
-			TouchEnabled = touch == true, MouseEnabled = not touch, InputBegan = guest.began, InputEnded = guest.ended, WindowFocusReleased = signal(),
+			TouchEnabled = touch == true, MouseEnabled = not touch, InputBegan = guest.began, InputEnded = guest.ended, InputChanged = signal(), WindowFocusReleased = signal(),
 			GetGamepadState = function()
 				return {}
+			end,
+			GetLastInputType = function()
+				return roblox.Enum.UserInputType.MouseMovement
+			end,
+			GetMouseLocation = function()
+				return guest.mouse
+			end,
+			IsMouseButtonPressed = function()
+				return guest.click == true
 			end,
 		},
 		warn = warn,
@@ -312,6 +328,10 @@ end
 -- Metros entre lo que se predijo aquí y lo que tiene el servidor, sin contar lo que va en camino.
 function Guest.gap(self: any)
 	local slip = 0
+	-- Los juegos de balón no adelantan nada: solo muestran lo que dice el servidor.
+	if not self.side.Play.mine then
+		return slip
+	end
 	for _, v in self.side.Play.mine.slip do
 		slip = math.max(slip, math.abs(v))
 	end
