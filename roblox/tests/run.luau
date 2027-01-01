@@ -203,7 +203,19 @@ local function visit(place: any, name: string)
 	assert(math.abs(mine.x) + math.abs(mine.z) > 0, "no hay jugador")
 	local moved = if name == "kart" then mine.run > 0 else mine.v > 0 or mine.air
 	assert(moved, "Ana no se mueve")
-	assert(ana:gap() < 0.35, `lo que ve Ana está a {ana:gap()} m de lo que dice el servidor`)
+	-- Un golpe de otro no se puede adelantar, pero se corrige enseguida: lo que no debe pasar es que la diferencia se quede.
+	local function agrees(when: string)
+		local least = math.huge
+		for _ = 1, 20 do
+			least = math.min(least, ana:gap())
+			if least < 0.1 then
+				return
+			end
+			world:run(0.1)
+		end
+		error(`{when}, lo que ve Ana sigue a {least} m de lo que dice el servidor`)
+	end
+	agrees("al empezar")
 	-- Ana usa un poder: lo decide el servidor y ella lo ve.
 	if name == "kart" then
 		for _, item in { "pastel", "globo", "escudo", "super" } do
@@ -235,8 +247,7 @@ local function visit(place: any, name: string)
 		end
 		assert(world:match().shoved, "no empuja")
 	end
-	world:run(1)
-	assert(ana:gap() < 0.5, `con poderes, lo que ve Ana está a {ana:gap()} m de lo que dice el servidor`)
+	agrees("con poderes")
 	-- Mensajes que mandaría un tramposo.
 	for _, bad in { { 1, 0 / 0, {} }, { 1, 5, "x" }, { 1, 1e300, { { 1 } } }, { 1, 9, { 1, 2, 3 } }, { "x", 1, {} }, { 1, 1e6, { { 0 / 0, 1, 1, 1 } } }, { 1, 0.5, { { 1, 1, 1, 1 } } }, { 1, "power" }, { 1, "attack" }, { 1, "nada", 7 } } do
 		ana:cheat("Act", bad)
