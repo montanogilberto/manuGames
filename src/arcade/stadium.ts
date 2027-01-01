@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FIELD, PUDDLES, TALL } from '../../shared/arcade/gol.ts';
+import { AREA, FIELD, PUDDLES, TALL } from '../../shared/arcade/gol.ts';
 import { randomOf } from '../../shared/arcade/land.ts';
 import { READY } from './gfx/bake.ts';
 import { floodShadows } from './floodShadows.ts';
@@ -78,8 +78,8 @@ function pitch(stage: Stage, rain: boolean): THREE.Mesh {
         // Taller in some places, and wet where the night has left dew: darker, and it shines.
         float tall = cloudy2(p / 5.3 + 7.); color *= mix(.88, 1.1, tall); float dew = smoothstep(.42, .72, cloudy(p / 23. + 3.)) * (1. - smoothstep(.4, .9, bare)); color *= 1. - dew * .16; landRough = mix(landRough, landRough * .62, dew);
         float d = boxLine(p, f); d = min(d, max(abs(p.x), abs(p.y) - f.y)); d = min(d, abs(length(p) - 3.4)); d = min(d, max(length(p) - .16, 0.));
-        vec2 q = vec2(abs(p.x) - f.x, p.y); d = min(d, max(boxLine(q + vec2(2.5, 0.), vec2(2.5, 6.)), 0.)); d = min(d, max(length(q + vec2(3.6, 0.)) - .13, 0.));
-        d = min(d, max(abs(length(q + vec2(3.6, 0.)) - 2.6), q.x + 5.)); d = min(d, max(abs(length(abs(p) - f) - .8), max(abs(p.x) - f.x, abs(p.y) - f.y)));
+        vec2 q = vec2(abs(p.x) - f.x, p.y); d = min(d, max(boxLine(q + vec2(${(AREA.x / 2).toFixed(2)}, 0.), vec2(${(AREA.x / 2).toFixed(2)}, ${AREA.z.toFixed(2)})), 0.)); d = min(d, max(length(q + vec2(${AREA.spot.toFixed(2)}, 0.)) - .13, 0.));
+        d = min(d, max(abs(length(q + vec2(${AREA.spot.toFixed(2)}, 0.)) - 2.6), q.x + ${AREA.x.toFixed(2)})); d = min(d, max(abs(length(abs(p) - f) - .8), max(abs(p.x) - f.x, abs(p.y) - f.y)));
         float e = fwidth(d) + .012; float line = smoothstep(.075 + e, .075 - e, d) * smoothstep(.2, .45, wear + na.a * .35);
         color = mix(color, vec3(.86, .9, .86), line * .93); diffuseColor.rgb *= color; vec2 bend = na.xy * 2. - 1.; landNormal = normalize(vec3(bend.x + (way - .5) * .16, 1., bend.y));
         ${rain ? /* glsl */`// Wet, everything is darker and shines; the puddles are a mirror with rings.

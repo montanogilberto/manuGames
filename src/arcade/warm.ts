@@ -25,8 +25,8 @@ async function kart(id: string): Promise<Fill> {
   return { setting: settingOf(id), add: (stage) => { const model = kartModel(0xffffff, kartParts()); for (const f of model.flames) f.visible = true; const [x, z] = [trackOf(id).x[0]!, trackOf(id).z[0]!]; stage.camera.position.set(x, 4, z - 9); stage.camera.lookAt(x, 1, z); stage.scene.add(world(stage, trackOf(id)), model.g, boxModel()); } };
 }
 async function gol(rain: boolean): Promise<Fill> {
-  const [{ ballMesh, settingFor, stadium }, { footballer }] = await Promise.all([import('./stadium.ts'), import('./footballer.ts')]);
-  return { setting: settingFor(rain), add: (stage) => { stage.camera.position.set(0, 17, 25); stage.camera.lookAt(0, 0, 0); stage.scene.add(stadium(stage, rain).g, ballMesh(1), footballer(0xffffff, 0xffffff, false, 0).g); } };
+  const [{ ballMesh, settingFor, stadium }, { footballer }, { CARDS }] = await Promise.all([import('./stadium.ts'), import('./footballer.ts'), import('./referee.ts')]);
+  return { setting: settingFor(rain), add: (stage) => { stage.camera.position.set(0, 17, 25); stage.camera.lookAt(0, 0, 0); stage.scene.add(stadium(stage, rain).g, ballMesh(1), footballer(0xffffff, 0xffffff, false, 0).g, CARDS.yellow()); } };
 }
 /** Each new game brings its own `fill`, next to its scene. */
 const FILLS: Partial<Record<ArcadeId, (options: Options) => Promise<Fill>>> = {

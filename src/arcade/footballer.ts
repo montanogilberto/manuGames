@@ -38,10 +38,10 @@ function flesh(bone: Bone, other: Bone, rings: Ring[], sides = 12): THREE.Buffer
   g.computeVertexNormals();
   return g;
 }
-function body(shirt: number, skin: number, keeper: boolean, hair: number): THREE.BufferGeometry {
+function body(shirt: number, skin: number, keeper: boolean, hair: number, pants?: number): THREE.BufferGeometry {
   const S = new THREE.Color(shirt);
   const [dark, trim] = [S.clone().multiplyScalar(0.55), new THREE.Color('#f4f5f2')];
-  const shorts = keeper ? new THREE.Color('#1d2229') : trim;
+  const shorts = pants !== undefined ? new THREE.Color(pants) : keeper ? new THREE.Color('#1d2229') : trim;
   const arm = (a: Bone, f: Bone) => [
     flesh(a, f, [[0.1, 0.01, 0.01, S], [0.08, 0.09, 0.1, S], [0, 0.135, 0.135, S], [-0.14, 0.13, 0.13, S], [-0.21, 0.125, 0.125, trim], [-0.215, 0.09, 0.09, keeper ? S : skin], [-0.3, 0.085, 0.085, keeper ? S : skin, 0.25], [-0.36, 0.082, 0.082, keeper ? S : skin, 0.5], [-0.42, 0.08, 0.08, keeper ? S : skin, 0.8]]),
     flesh(f, f, [[0.02, 0.08, 0.08, keeper ? S : skin], [-0.12, 0.083, 0.08, keeper ? S : skin], [-0.28, 0.062, 0.06, keeper ? S : skin], ...(keeper ? [[-0.29, 0.1, 0.075, trim], [-0.42, 0.115, 0.07, trim], [-0.48, 0.02, 0.02, trim]] as Ring[] : [[-0.32, 0.055, 0.075, skin], [-0.42, 0.045, 0.075, skin], [-0.47, 0.01, 0.01, skin]] as Ring[])]),
@@ -63,7 +63,7 @@ function body(shirt: number, skin: number, keeper: boolean, hair: number): THREE
 }
 
 /** What the body is doing, for `Footballer.move`. */
-export interface Doing { /** Meters per second. */ speed: number; cheer: boolean; sad: boolean; /** Ready to stop the ball. */ guard: number; now: number; dt: number; /** How it moves over the grass, in meters per second. */ vx: number; vz: number; /** What it looks at, in the world. */ lookX: number; lookZ: number; /** Off the ground: the feet hold nothing. */ flying?: boolean; /** From 0 to 1: the ball is in the hands. */ carry?: number; /** From 0 to 1: the leg is back, ready to shoot. */ load?: number }
+export interface Doing { /** Meters per second. */ speed: number; cheer: boolean; sad: boolean; /** Ready to stop the ball. */ guard: number; now: number; dt: number; /** How it moves over the grass, in meters per second. */ vx: number; vz: number; /** What it looks at, in the world. */ lookX: number; lookZ: number; /** Off the ground: the feet hold nothing. */ flying?: boolean; /** From 0 to 1: the ball is in the hands. */ carry?: number; /** From 0 to 1: the leg is back, ready to shoot. */ load?: number; /** From 0 to 1: an arm straight up, with what it shows. */ raise?: number }
 type Pose = Record<Bone, [x: number, y: number, z: number]> & { rise: number };
 const empty = (): Pose => ({ ...Object.fromEntries(BONES.map(([b]) => [b, [0, 0, 0]])), rise: 0 }) as unknown as Pose;
 
@@ -71,11 +71,11 @@ const empty = (): Pose => ({ ...Object.fromEntries(BONES.map(([b]) => [b, [0, 0,
 const [THIGH, SHIN, ANKLE] = [0.45, 0.45, 0.116];
 const LEGS = [['thighL', 'shinL', 'footL'], ['thighR', 'shinR', 'footR']] as const;
 
-export function footballer(shirt: number, skin: number, keeper: boolean, seed: number) {
+export function footballer(shirt: number, skin: number, keeper: boolean, seed: number, pants?: number) {
   const g = new THREE.Group();
   const bones = BONES.map(([name, , x, y, z]) => { const b = new THREE.Bone(); b.name = name; b.position.set(x, y, z); return b; });
   BONES.forEach(([, parent], i) => { if (parent >= 0) bones[parent]!.add(bones[i]!); });
-  const mesh = new THREE.SkinnedMesh(body(shirt, skin, keeper, [0x1a1310, 0x3b2314, 0x0f0f12, 0x6a4522][seed % 4]!), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }));
+  const mesh = new THREE.SkinnedMesh(body(shirt, skin, keeper, [0x1a1310, 0x3b2314, 0x0f0f12, 0x6a4522][seed % 4]!, pants), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }));
   mesh.add(bones[0]!); mesh.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(bones));
   mesh.castShadow = mesh.receiveShadow = true;
@@ -105,7 +105,7 @@ export function footballer(shirt: number, skin: number, keeper: boolean, seed: n
     fall() { fall = 0; },
     /** Somebody ran into it, in the direction (x, z) of the world. Only for the eyes. */
     bump(x: number, z: number) { const [c, s] = [Math.cos(g.rotation.y), Math.sin(g.rotation.y)]; hitX.hit(Math.max(-3, Math.min(3, x * s + z * c))); hitZ.hit(-Math.max(-3, Math.min(3, x * c - z * s))); },
-    move({ speed, cheer, sad, guard, now: t, dt, vx, vz, lookX, lookZ, flying, carry = 0, load = 0 }: Doing) {
+    move({ speed, cheer, sad, guard, now: t, dt, vx, vz, lookX, lookZ, flying, carry = 0, load = 0, raise = 0 }: Doing) {
       const angle = g.rotation.y;
       const [c, s] = [Math.cos(angle), Math.sin(angle)];
       const step = Math.max(dt, 1e-3);
@@ -149,6 +149,7 @@ export function footballer(shirt: number, skin: number, keeper: boolean, seed: n
       }
       if (carry > 0) for (const side of ['L', 'R'] as const) { const s = side === 'L' ? -1 : 1; const m = THREE.MathUtils.lerp; p[`arm${side}`][0] = m(p[`arm${side}`][0], -0.75, carry); p[`arm${side}`][2] = m(p[`arm${side}`][2], -s * 0.12, carry); p[`fore${side}`][0] = m(p[`fore${side}`][0], -1.15, carry); }
       if (load > 0) { p.thighR[0] += (0.75 - p.thighR[0]) * load; p.shinR[0] += (1.3 - p.shinR[0]) * load; p.armL[0] += (-0.9 - p.armL[0]) * load; p.armL[2] -= 0.4 * load; p.armR[2] += 0.4 * load; p.hips[0] += 0.08 * load; }
+      if (raise > 0) { const m = THREE.MathUtils.lerp; p.armR = [m(p.armR[0], -3.0, raise), 0, m(p.armR[2], 0.12, raise)]; p.foreR[0] = m(p.foreR[0], -0.05, raise); }
       dive = Math.min(1, dive + dt / 1.05); fall = Math.min(1, fall + dt / 0.75);
       if (dive < 1) {
         // Off one leg, stretched in the air with both hands to the ball, down on its side, and up again.

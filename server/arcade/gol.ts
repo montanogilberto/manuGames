@@ -1,7 +1,8 @@
 import type { EffectId } from '../../shared/arcade/effects.ts';
 import { aim, bar, boot, fly, net, post, rollOn, spinning, strike, underFor, type Soil } from '../../shared/arcade/ball.ts';
-import { BALL_R, FIELD, inPuddle, PLAYER_R, SEND_EVERY, soilAt, STEP, TALL, type GolView } from '../../shared/arcade/gol.ts';
+import { AREA, BALL_R, FIELD, inPuddle, offsideLine, PLAYER_R, SEND_EVERY, soilAt, STEP, TALL, type Call, type GolView } from '../../shared/arcade/gol.ts';
 import { run } from '../../shared/arcade/legs.ts';
+import { behind, BEHIND, judge, offside, type Foul } from './golLaw.ts';
 import { chance, crossing, meeting, open, space } from './golMind.ts';
 import { Powers } from './powers.ts';
 import type { Kind, Match } from './rooms.ts';
@@ -23,6 +24,9 @@ const [LOAD, HIGH] = [0.7, 0.22];
 const [TAME, READY] = [16, 27];
 /** With rain: what boots hold on wet grass and in a puddle, how fast they go in the water, and how much longer a slide is. */
 const RAIN = { grip: 0.66, deep: 0.55, slow: 0.82, slide: 1.35 };
+/** The referee. Seconds: between a foul and the whistle, for the advantage; to show what was called; to take a kick; sent off. Then the meters that rivals keep, the fouls that get a yellow card, and what whoever is sent off is moved to. */
+const LAW = { wait: 1.1, show: 1.9, kick: 6, out: 15, wall: 4, many: 4, away: 200 };
+export type Referee = 'no' | 'faltas' | 'todo';
 /** Super pass: meters per second, and seconds of speed for whoever gets it. */
 const GUIDED = { v: 27, fast: 2 };
 /** The keeper: meters per second of a dive, seconds in the air and on the ground, and how far the hands reach, standing and diving. */
@@ -32,7 +36,8 @@ type Team = 0 | 1;
 interface Player { x: number; z: number; vx: number; vz: number; a: number; team: Team; keeper: boolean; bot: boolean; /** Where the stick points. */ mx: number; mz: number; shoot: number; pass: number; /** Seconds until it may touch the ball again. */ cool: number; /** The computer thinks for this long before doing something with the ball. */ think: number; /** Seconds left of sliding, of being on the ground, and until it may slide again. */ slide: number; trip: number; rest: number;
   /** Running straight, for the sprint. */ stride: number; /** Which button is down, and for how long. */ held: 0 | 1 | 2; charge: number; /** From 0 to 1, between one touch of the ball and the next. */ touch: number;
   /** Where the computer goes when it has not got the ball, and seconds until it thinks about it again. */ goX: number; goZ: number; idea: number;
-  /** Keepers: seconds left of the dive, its way (-1 or 1 along Z), of being down after it, and until it understands a shot; and how wrong it reads it, in meters. */ dive: number; way: number; down: number; react: number; wrong: number }
+  /** Keepers: seconds left of the dive, its way (-1 or 1 along Z), of being down after it, and until it understands a shot; and how wrong it reads it, in meters. */ dive: number; way: number; down: number; react: number; wrong: number;
+  /** Seconds left of being sent off, and the fouls and yellow cards so far. */ out: number; fouls: number; yellow: number }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const round = (v: number) => Math.round(v * 100) / 100;
@@ -72,14 +77,24 @@ export class Football implements Match {
   private guided = false;
   /** How open a rival is and who takes care of them, worked out once per step. */
   private marks = new Map<Player, Player>();
-  constructor(nicks: string[], people: number, together: boolean, ms: number, random: () => number = Math.random, skill = 0.5, powers = false, rain = false) {
+  private readonly referee: Referee;
+  /** A foul that waits for the whistle: if its team keeps the ball, play goes on. */
+  private foul: (Foul & { left: number }) | null = null;
+  private call: Call | null = null;
+  private advantage = 0;
+  /** Who was offside when the ball was played. */
+  private ahead: number[] = [];
+  /** Seconds in which a penalty is in the air, and the clock waits for it. */
+  private flight = 0;
+  constructor(nicks: string[], people: number, together: boolean, ms: number, random: () => number = Math.random, skill = 0.5, powers = false, rain = false, referee: Referee = 'no') {
+    this.referee = referee;
     this.rain = rain; this.ground = (x, z) => soilAt(x, z, rain); this.sliding = SLIDE.long * (rain ? RAIN.slide : 1);
     this.powers = powers ? new Powers(['rayo', 'hielo', 'canon', ...(nicks.length > 2 ? ['pase' as const] : [])], nicks.length, { x: FIELD.x - 5, z: FIELD.z - 2.5, reach: 1.5 }, random) : null;
     this.skill = skill;
     this.pace = 0.86 + (skill - 0.5) * 0.2;
     this.nicks = nicks; this.seats = nicks.length; this.left = ms; this.random = random;
     const half = Math.ceil(nicks.length / 2);
-    const make = (team: Team, bot: boolean, keeper = false): Player => ({ x: 0, z: 0, vx: 0, vz: 0, a: 0, team, keeper, bot, mx: 0, mz: 0, shoot: 0, pass: 0, cool: 0, think: 0, slide: 0, trip: 0, rest: 0, stride: 0, held: 0, charge: 0, touch: 0, goX: 0, goZ: 0, idea: 0, dive: 0, way: 1, down: 0, react: 0, wrong: 0 });
+    const make = (team: Team, bot: boolean, keeper = false): Player => ({ x: 0, z: 0, vx: 0, vz: 0, a: 0, team, keeper, bot, mx: 0, mz: 0, shoot: 0, pass: 0, cool: 0, think: 0, slide: 0, trip: 0, rest: 0, stride: 0, held: 0, charge: 0, touch: 0, goX: 0, goZ: 0, idea: 0, dive: 0, way: 1, down: 0, react: 0, wrong: 0, out: 0, fouls: 0, yellow: 0 });
     this.players = nicks.map((_, i) => make((together ? (i < half ? 0 : 1) : i % 2) as Team, i >= people));
     this.players.push(make(0, true, true), make(1, true, true));
     this.goals = nicks.map(() => 0);
@@ -91,6 +106,7 @@ export class Football implements Match {
     for (const p of this.players) {
       const s = side(p.team);
       Object.assign(p, { vx: 0, vz: 0, shoot: 0, pass: 0, cool: 0, slide: 0, trip: 0, stride: 0, charge: 0, touch: 0, idea: 0, dive: 0, down: 0, react: 0, a: Math.atan2(s, 0) });
+      if (p.out > 0) continue;
       if (p.keeper) { p.x = -s * (FIELD.x - 1); p.z = 0; continue; }
       const n = placed[p.team]!++;
       p.x = -s * (n === 0 ? (kickoff === p.team ? 2 : 5) : 9.5);
@@ -98,6 +114,7 @@ export class Football implements Match {
     }
     Object.assign(this.ball, { x: 0, z: 0, y: BALL_R, vx: 0, vz: 0, vy: 0, wx: 0, wy: 0, wz: 0 });
     this.own = -1; this.safe = 0; this.hot = false; this.to = -1; this.guided = false;
+    this.foul = null; this.call = null; this.ahead = [];
   }
 
   act(seat: number, { x, z, shoot, pass, hold, power, attack }: Record<string, unknown>): void {
@@ -108,14 +125,14 @@ export class Football implements Match {
     p.held = hold === 1 || hold === 2 ? hold : 0;
     if (shoot === true) { p.shoot = EARLY; p.pass = 0; p.charge = 0; }
     if (pass === true) { p.pass = EARLY; p.shoot = 0; p.charge = 0; }
-    if (power === true && this.phase === 'play') this.power(seat);
+    if (power === true && this.phase === 'play' && p.out <= 0) this.power(seat);
     if (attack === true) this.sweep(seat);
   }
   gift(seat: number, skins: readonly EffectId[]): void { this.powers?.gift(seat, skins); }
   /** Slides forward, or toward the rival with the ball when they are near and in front. */
   private sweep(i: number): void {
     const p = this.players[i]!;
-    if (this.phase !== 'play' || p.rest > 0 || p.trip > 0 || this.own === i || this.frozen(i)) return;
+    if (this.phase !== 'play' || p.out > 0 || p.rest > 0 || p.trip > 0 || this.own === i || this.frozen(i)) return;
     const o = this.players[this.own];
     if (o && o.team !== p.team && Math.hypot(o.x - p.x, o.z - p.z) < 5) { const a = Math.atan2(o.x - p.x, o.z - p.z); if (Math.abs(turn(p.a, a)) < 1.3) p.a = a; }
     p.slide = this.sliding; p.rest = SLIDE.rest;
@@ -141,6 +158,7 @@ export class Football implements Match {
     this.hot = false; this.guided = false; this.to = -1;
     p.cool = 0.35; p.shoot = 0; p.pass = 0; p.charge = 0; p.touch = 0;
     this.toucher = this.players.indexOf(p);
+    this.ahead = this.referee === 'todo' ? offside(this.players, this.toucher, ball.x) : [];
     this.own = -1;
     this.kicks++;
     this.alert();
@@ -170,7 +188,9 @@ export class Football implements Match {
     const rivals = this.rivals(p);
     const worth = (z: number) => open(this.ball, { x: goal, z }, 24, rivals) * 1.5 + Math.min(3, Math.abs(z - keeper.z)) * 0.3;
     const post = FIELD.goal * 0.83;
-    const corner = worth(post) > worth(-post) ? post : -post;
+    // In a penalty the stick says the side.
+    const penalty = this.phase === 'set' && this.call?.kind === 'penal';
+    const corner = penalty ? (Math.abs(p.mz) > 0.3 ? Math.sign(p.mz) : this.random() < 0.5 ? 1 : -1) * post : worth(post) > worth(-post) ? post : -post;
     const want = Math.atan2(goal - this.ball.x, corner - this.ball.z);
     const off = turn(p.a, want);
     const strain = this.strain(p, want);
@@ -183,13 +203,27 @@ export class Football implements Match {
     const up = clamp((high - this.ball.y) / Math.max(time, 0.12) + 7.5 * time, 0.6, 9);
     this.kick(p, this.ball.x + Math.sin(a) * 10, this.ball.z + Math.cos(a) * 10, speed, up, clamp(((p.vx * Math.cos(a) - p.vz * Math.sin(a)) / SPEED) * 0.95, -0.95, 0.95));
     if (cannon) { own.shot = 0; this.hot = true; }
+    if (penalty) this.guess(keeper);
   }
-  private rivals(p: Player): Player[] { return this.players.filter((o) => o.team !== p.team && !o.keeper && o.trip <= 0); }
+  /** In a penalty there is no time to read the shot: the keeper chooses a side and throws itself. */
+  private guess(k: Player): void {
+    const { ball } = this;
+    const cross = crossing(ball, k.x, 1, this.ground);
+    if (!cross || Math.abs(cross.z) > FIELD.goal + 0.6) return;
+    const need = cross.z - k.z;
+    const right = this.random() < 0.34 + this.skill * 0.12;
+    k.dive = Math.max(DIVE.air, cross.t + 0.1); k.way = Math.sign(need || 1) * (right ? 1 : -1);
+    k.vx = 0; k.vz = right ? clamp(need * 0.8 + k.wrong * 0.4, -3, 3) / Math.max(cross.t, 0.12) : k.way * DIVE.v;
+    // Right or not, it does not leave the goal behind.
+    k.vz = clamp(k.vz, (-FIELD.goal - k.z) / k.dive, (FIELD.goal - k.z) / k.dive);
+  }
+  private rivals(p: Player): Player[] { return this.players.filter((o) => o.team !== p.team && !o.keeper && o.trip <= 0 && o.out <= 0); }
   private mateFor(p: Player): { mate: Player; value: number } | null {
     let best: { mate: Player; value: number } | null = null;
     const rivals = this.rivals(p);
-    for (const o of this.players) {
-      if (o === p || o.team !== p.team || o.keeper || o.trip > 0) continue;
+    const late = p.bot && this.referee === 'todo' ? offside(this.players, this.players.indexOf(p), this.ball.x) : [];
+    for (const [i, o] of this.players.entries()) {
+      if (o === p || o.team !== p.team || o.keeper || o.trip > 0 || o.out > 0 || late.includes(i)) continue;
       const far = Math.hypot(o.x - p.x, o.z - p.z);
       const off = Math.abs(turn(p.a, Math.atan2(o.x - p.x, o.z - p.z)));
       const free = Math.min(5, ...rivals.map((r) => Math.hypot(r.x - o.x, r.z - o.z))) / 5;
@@ -312,7 +346,7 @@ export class Football implements Match {
     p.idea -= STEP;
     if (p.idea <= 0) {
       p.idea = 0.22 + this.random() * 0.12;
-      const mates = players.filter((o) => o.team === p.team && !o.keeper);
+      const mates = players.filter((o) => o.team === p.team && !o.keeper && o.out <= 0);
       const holder = players[this.own] ?? players[this.toucher];
       const wing = mates.indexOf(p) % 2 ? 1 : -1;
       if (holder?.team === p.team) {
@@ -321,6 +355,8 @@ export class Football implements Match {
         const home = { x: clamp(ball.x + s * (deep ? 7 : 1.5), -FIELD.x + 3, FIELD.x - 4), z: clamp(wing * 5 - ball.z * 0.2, -FIELD.z + 2, FIELD.z - 2) };
         const spot = space(p, home, ball, s, this.rivals(p), mates.filter((o) => o !== p));
         p.goX = spot.x; p.goZ = spot.z;
+        // It waits level with the last defender.
+        if (this.referee === 'todo') p.goX = s * Math.min(p.goX * s, offsideLine(players.map((o) => (o.out > 0 ? null : o)), p.team, ball.x) * s - 0.3);
       } else {
         const mark = this.marks.get(p);
         const goal = -s * FIELD.x;
@@ -340,7 +376,7 @@ export class Football implements Match {
     this.marks.clear();
     for (const team of [0, 1] as const) {
       const s = side(team);
-      const mine = players.filter((p) => p.team === team && !p.keeper);
+      const mine = players.filter((p) => p.team === team && !p.keeper && p.out <= 0);
       if (holder?.team === team) continue;
       let ways: { p: Player; x: number; z: number; t: number }[];
       if (holder) {
@@ -359,7 +395,7 @@ export class Football implements Match {
       // A person who is nearer but does not go for it does not leave the ball alone.
       const { p } = first;
       if (!p.bot && p.mx * (first.x - p.x) + p.mz * (first.z - p.z) <= 0.1) { const next = ways.find((w) => w.p.bot); if (next) chasers.set(next.p, next); }
-      const danger = players.filter((o) => o.team !== team && !o.keeper && o !== holder).sort((a, b) => (a.x - b.x) * s);
+      const danger = players.filter((o) => o.team !== team && !o.keeper && o.out <= 0 && o !== holder).sort((a, b) => (a.x - b.x) * s);
       for (const o of danger) {
         const by = mine.filter((q) => q.bot && !chasers.has(q) && !this.marks.has(q)).sort((a, b) => Math.hypot(a.x - o.x, a.z - o.z) - Math.hypot(b.x - o.x, b.z - o.z))[0];
         if (by) this.marks.set(by, o);
@@ -378,8 +414,13 @@ export class Football implements Match {
         this.line((1 - this.lastTeam) as Team); this.phase = 'ready'; this.wait = 1.2;
         return;
       }
-    } else {
-      this.left -= STEP_MS;
+    } else if (this.phase === 'foul') {
+      this.wait -= STEP;
+      if (this.wait <= 0) this.place();
+    } else if (this.phase === 'set') this.set();
+    else {
+      for (const p of this.players) if (p.out > 0) this.sit(p);
+      if (this.flight > 0) this.flight -= STEP; else this.left -= STEP_MS;
       if (this.left <= 0) {
         if (this.golden || this.score[0] !== this.score[1]) { this.left = 0; this.phase = 'over'; return; }
         this.golden = true; this.left = EXTRA_MS;
@@ -391,17 +432,143 @@ export class Football implements Match {
       for (let i = 0; i < this.seats; i++) { const p = this.players[i]!; if (p.bot && this.powers.wants(i, holder !== undefined && holder.team !== p.team)) this.power(i); }
     }
     const rival = this.players[this.own];
-    if (rival && !rival.keeper && this.phase === 'play') for (let i = 0; i < this.seats; i++) { const p = this.players[i]!; if (p.bot && p.team !== rival.team && p.rest <= 0 && Math.hypot(rival.x - p.x, rival.z - p.z) < 3 && this.random() < 0.005) this.sweep(i); }
+    if (rival && !rival.keeper && this.phase === 'play') for (let i = 0; i < this.seats; i++) { const p = this.players[i]!; if (p.bot && p.team !== rival.team && p.rest <= 0 && Math.hypot(rival.x - p.x, rival.z - p.z) < 3 && this.random() < 0.005 && this.fair(p, rival)) this.sweep(i); }
     this.move();
     this.roll();
+    if (this.foul && this.phase === 'play') this.wonder(this.foul);
+  }
+
+  /** The computer knows the rules, and sometimes forgets them. */
+  private fair(p: Player, rival: Player): boolean { return this.referee === 'no' || behind(p, rival) < BEHIND.foul - 0.7 || this.random() < 0.16 - this.skill * 0.1; }
+  /** A slide that runs into a rival who has not got the ball. */
+  private crash(p: Player, i: number): void {
+    for (const [j, o] of this.players.entries()) {
+      if (o.team === p.team || o.keeper || o.out > 0 || o.trip > 0 || j === this.own || this.powers?.safe(j) || Math.hypot(o.x - p.x, o.z - p.z) > 1.45) continue;
+      const foul = judge(this.players, i, j, false, Math.hypot(this.ball.x - p.x, this.ball.z - p.z));
+      if (!foul) continue;
+      o.trip = 0.6; p.slide = 0;
+      if (!this.foul) this.accuse(foul);
+      return;
+    }
+  }
+  private accuse(foul: Foul | null): void { if (foul) this.foul = { ...foul, left: LAW.wait }; }
+  /** Between the foul and the whistle. */
+  private wonder(foul: Foul & { left: number }): void {
+    const holder = this.players[this.own];
+    const { team } = this.players[foul.on]!;
+    foul.left -= STEP;
+    // A penalty is better than the ball: only a goal is better than a penalty.
+    if (holder && holder.team === team && !foul.penalty) { this.foul = null; this.advantage++; this.book(foul); return; }
+    if (foul.left <= 0 || (holder && holder.team !== team)) this.whistle(foul);
+  }
+  /** Writes it down. What card it gets in the end. */
+  private book(foul: Foul): Call['card'] {
+    const p = this.players[foul.by]!;
+    p.fouls++;
+    let card: Call['card'] = foul.card || (p.fouls >= LAW.many ? 1 : 0);
+    if (card === 1) { p.fouls = 0; if (++p.yellow >= 2) card = 3; }
+    // A short while without them, as in indoor football: nobody has to watch the rest of the match.
+    if (card >= 2) { p.yellow = 0; p.fouls = 0; p.out = LAW.out; Object.assign(p, { vx: 0, vz: 0, slide: 0, trip: 0, shoot: 0, pass: 0, held: 0, charge: 0 }); if (this.players[this.own] === p) this.own = -1; p.z = LAW.away; p.x = 0; }
+    return card;
+  }
+  private whistle(foul: Foul): void {
+    const on = this.players[foul.on]!;
+    const s = side(on.team);
+    const kind = foul.penalty ? 'penal' : 'falta';
+    const at = foul.penalty ? { x: s * (FIELD.x - AREA.spot), z: 0 } : { x: foul.x, z: foul.z };
+    this.stop({ kind, by: foul.by, on: foul.on, ...at, card: this.book(foul), kicker: this.kicker(on.team, at, foul.on) });
+  }
+  private flag(i: number): void {
+    const p = this.players[i]!;
+    const at = { x: p.x, z: p.z };
+    this.stop({ kind: 'fuera', by: i, on: -1, ...at, card: 0, kicker: this.kicker((1 - p.team) as Team, at) });
+  }
+  private kicker(team: Team, at: { x: number; z: number }, first = -1): number {
+    if (this.players[first] && this.players[first]!.out <= 0) return first;
+    const far = (o: Player) => Math.hypot(o.x - at.x, o.z - at.z) + (o.keeper ? 99 : 0);
+    return this.players.reduce((best, o, i) => (o.team !== team || o.out > 0 || (best >= 0 && far(this.players[best]!) <= far(o)) ? best : i), -1);
+  }
+  private stop(call: Call): void {
+    this.call = { ...call, x: round(clamp(call.x, -FIELD.x + 2, FIELD.x - 2)), z: round(clamp(call.z, -FIELD.z + 1.6, FIELD.z - 1.6)) };
+    this.foul = null; this.ahead = []; this.own = -1; this.to = -1; this.guided = false; this.hot = false; this.flight = 0;
+    this.phase = 'foul'; this.wait = LAW.show;
+    for (const p of this.players) { p.shoot = p.pass = p.charge = 0; p.slide = 0; }
+  }
+  /** Everyone to their place for the kick. */
+  private place(): void {
+    const call = this.call!;
+    const k = this.players[call.kicker]!;
+    const s = side(k.team);
+    const a = Math.atan2(s * FIELD.x - call.x, -call.z);
+    for (const p of this.players) Object.assign(p, { vx: 0, vz: 0, slide: 0, trip: 0, rest: 0, dive: 0, down: 0, react: 0, stride: 0, shoot: 0, pass: 0, charge: 0, idea: 0, cool: 0 });
+    Object.assign(this.ball, { x: call.x, z: call.z, y: BALL_R, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 });
+    k.a = a; k.x = call.x - Math.sin(a) * 0.95; k.z = call.z - Math.cos(a) * 0.95;
+    k.think = 0.9 + this.random() * 0.6;
+    for (const p of this.players) if (p.keeper && p !== k) { p.x = -side(p.team) * (FIELD.x - 0.9); p.z = 0; }
+    this.own = call.kicker; this.toucher = call.kicker; this.phase = 'set'; this.wait = LAW.kick;
+    this.hold();
+  }
+  /** Rivals keep their distance; in a penalty, everybody does, and the keeper stays on its line. */
+  private hold(): void {
+    const call = this.call!;
+    const k = this.players[call.kicker]!;
+    const s = side(k.team);
+    k.x = call.x - Math.sin(k.a) * 0.95; k.z = call.z - Math.cos(k.a) * 0.95;
+    for (const p of this.players) {
+      if (p === k || p.out > 0) continue;
+      if (call.kind === 'penal') {
+        if (p.keeper) { if (p.team !== k.team) { p.x = s * (FIELD.x - 0.9); p.z = clamp(p.z, -1, 1); } }
+        else if (p.x * s > call.x * s - LAW.wall) p.x = call.x - s * LAW.wall;
+        continue;
+      }
+      if (p.team === k.team || p.keeper) continue;
+      const [dx, dz] = [p.x - call.x, p.z - call.z];
+      const far = Math.hypot(dx, dz);
+      if (far < LAW.wall) { const [ux, uz] = far > 0.1 ? [dx / far, dz / far] : [s, 0]; p.x = call.x + ux * LAW.wall; p.z = call.z + uz * LAW.wall; }
+    }
+  }
+  /** The kick: whoever takes it shoots or passes; if they do nothing, the ball is simply theirs. */
+  private set(): void {
+    const call = this.call!;
+    const k = this.players[call.kicker]!;
+    const penalty = call.kind === 'penal';
+    this.wait -= STEP;
+    const go = (what: 'shoot' | 'pass' | '') => {
+      if (what === 'shoot') this.shoot(k); else if (what === 'pass') this.pass(k); else { this.safe = 0.45; k.think = 0.2; }
+      this.phase = 'play'; this.call = null; this.flight = penalty ? 1.2 : 0;
+      for (const p of this.players) p.idea = 0;
+    };
+    const late = this.wait <= 0;
+    if (k.bot) {
+      k.think -= STEP;
+      if (k.think > 0 && !late) return;
+      const mate = this.mateFor(k);
+      const shot = chance(this.ball, side(k.team), this.rivals(k)) * 1.25;
+      k.charge = penalty || shot > 0.5 ? this.random() * LOAD : 0;
+      go(penalty || (shot > 0.5 && shot > (mate?.value ?? 0) - 0.3) ? 'shoot' : mate && mate.value > 0.5 || k.keeper ? 'pass' : '');
+      return;
+    }
+    const ready = (held: 1 | 2, most: number) => !(k.held === held && k.charge < most);
+    if (k.shoot > 0 && (ready(1, LOAD) || late)) go('shoot');
+    else if (k.pass > 0 && !penalty && (ready(2, HIGH) || late)) go('pass');
+    else if (late) go(penalty ? 'shoot' : '');
+  }
+  /** Sent off: the time passes while the match is played. */
+  private sit(p: Player): void {
+    p.out = Math.max(0, p.out - STEP);
+    if (p.out > 0) return;
+    p.x = -side(p.team) * 8; p.z = -FIELD.z + 1; p.vx = p.vz = 0; p.a = 0; p.idea = 0;
   }
   private lastTeam: Team = 0;
 
   private move(): void {
     const { players, ball } = this;
     const chasers = this.plan();
+    const kicker = this.phase === 'set' ? this.call!.kicker : -1;
     for (const [i, p] of players.entries()) {
-      if (p.bot) this.think(p, i, chasers);
+      if (p.out > 0) continue;
+      if (this.phase === 'foul') { p.mx = p.mz = 0; }
+      else if (p.bot && i !== kicker) this.think(p, i, chasers);
       const stuck = this.frozen(i) || p.trip > 0 || p.down > 0;
       // Whoever slides and misses takes a moment to get up.
       const late = p.slide <= 0 && this.own !== i && p.rest > SLIDE.rest - this.sliding - 0.35 ? 0.45 : 1;
@@ -409,10 +576,12 @@ export class Football implements Match {
       const max = SPEED * (deep ? RAIN.slow : 1) * (p.keeper ? 0.74 : p.bot ? this.pace : 1) * (this.own === i ? 0.88 : 1) * late * ((this.powers?.seats[i]?.fast ?? 0) > 0 ? 1.4 : 1);
       if (p.slide > 0) { const v = SLIDE.end + (SLIDE.v - SLIDE.end) * (p.slide / this.sliding); p.vx = Math.sin(p.a) * v; p.vz = Math.cos(p.a) * v; }
       else if (stuck) { const k = Math.exp((this.rain ? -5 : -9) * STEP); p.vx *= k; p.vz *= k; p.stride = 0; }
+      else if (i === kicker) { p.vx = p.vz = 0; if (!p.bot && this.call!.kind !== 'penal' && Math.hypot(p.mx, p.mz) > 0.3) p.a += clamp(turn(p.a, Math.atan2(p.mx, p.mz)), -3.5 * STEP, 3.5 * STEP); }
       else if (p.dive <= 0) run(p, p.mx, p.mz, max, STEP, p.keeper && this.own !== i ? Math.atan2(ball.x - p.x, ball.z - p.z) : undefined, deep ? RAIN.deep : this.rain ? RAIN.grip : 1);
       p.x += p.vx * STEP; p.z += p.vz * STEP;
       const holder = players[this.own];
       if (p.slide > 0 && holder && holder.team !== p.team && !holder.keeper && this.safe <= 0 && Math.hypot(holder.x - p.x, holder.z - p.z) < SLIDE.reach) this.take(i);
+      if (p.slide > 0 && this.referee !== 'no' && this.phase === 'play') this.crash(p, i);
       if (p.dive > 0) { p.dive -= STEP; if (p.dive <= 0) { p.dive = 0; p.down = DIVE.down; } }
       else p.down = Math.max(0, p.down - STEP);
       p.react = Math.max(0, p.react - STEP);
@@ -426,20 +595,23 @@ export class Football implements Match {
       const [dx, dz] = [b.x - a.x, b.z - a.z];
       const far = Math.hypot(dx, dz) || 0.01;
       const over = PLAYER_R * 2 - far;
-      if (over <= 0) continue;
+      if (over <= 0 || a.out > 0 || b.out > 0) continue;
       a.x -= (dx / far) * over / 2; a.z -= (dz / far) * over / 2; b.x += (dx / far) * over / 2; b.z += (dz / far) * over / 2;
       // Shoulder to shoulder: both keep part of the way of the other.
       const into = ((a.vx - b.vx) * dx + (a.vz - b.vz) * dz) / far;
       if (into > 0) { const k = (into * 0.55) / far; a.vx -= dx * k; a.vz -= dz * k; b.vx += dx * k; b.vz += dz * k; a.stride = b.stride = 0; }
     }
-    for (const p of players) { p.x = clamp(p.x, -FIELD.x + PLAYER_R, FIELD.x - PLAYER_R); p.z = clamp(p.z, -FIELD.z + PLAYER_R, FIELD.z - PLAYER_R); }
+    if (this.phase === 'set') this.hold();
+    for (const p of players) { if (p.out > 0) continue; p.x = clamp(p.x, -FIELD.x + PLAYER_R, FIELD.x - PLAYER_R); p.z = clamp(p.z, -FIELD.z + PLAYER_R, FIELD.z - PLAYER_R); }
   }
 
   private take(i: number): void {
     const [by, before] = [this.players[i]!, this.players[this.own]];
     if (before) before.cool = 0.5;
     // Whoever loses it to a slide falls.
-    if (by.slide > 0) { by.slide = 0; if (before && before.team !== by.team && !this.powers?.safe(this.own)) before.trip = 0.6; }
+    if (by.slide > 0) { by.slide = 0; if (before && before.team !== by.team && !this.powers?.safe(this.own)) { if (this.referee !== 'no' && !this.foul) this.accuse(judge(this.players, i, this.own, true, 0)); before.trip = 0.6; } }
+    if (this.ahead.includes(i)) { this.flag(i); return; }
+    this.ahead = [];
     if (this.guided && i === this.to) { const s = this.powers?.seats[i]; if (s) s.fast = Math.max(s.fast, GUIDED.fast); }
     this.own = i; this.toucher = i; this.safe = 0.45; this.to = -1; this.guided = false; this.hot = false;
     by.touch = 0; by.idea = 0;
@@ -468,6 +640,9 @@ export class Football implements Match {
         return;
       }
     }
+    // Stopped, the ball dies where it is.
+    if (this.phase === 'foul') { ball.vx *= 0.9; ball.vz *= 0.9; ball.x = clamp(ball.x, -FIELD.x + BALL_R, FIELD.x - BALL_R); }
+    if (this.phase === 'set') return;
     fly(ball, BALL_R, STEP, this.ground(ball.x, ball.z));
     const s = ball.x > 0 ? 1 : -1;
     for (const z of [-FIELD.goal, FIELD.goal]) if (ball.y < TALL) post(ball, BALL_R, s * FIELD.x, z, 0.1);
@@ -500,7 +675,7 @@ export class Football implements Match {
     let best = -1;
     let near = Infinity;
     for (const [i, p] of players.entries()) {
-      if (p.cool > 0 || i === this.own || this.frozen(i) || p.trip > 0) continue;
+      if (p.cool > 0 || i === this.own || this.frozen(i) || p.trip > 0 || p.out > 0) continue;
       if (this.guided && i !== this.to) continue;
       const far = Math.hypot(p.x - ball.x, p.z - ball.z);
       if (p.keeper && this.own < 0) {
@@ -523,17 +698,23 @@ export class Football implements Match {
     }
     const p = players[best];
     if (!p) return;
+    if (p.keeper) this.ahead = [];
     if (p.keeper && this.own < 0) { if (speed > 9 || this.hot) this.save(p, best); else this.take(best); return; }
     if (this.own < 0 && speed > (best === this.to || p.slide > 0 ? READY : TAME)) {
       // Too strong to control: it hits the body and goes where it can.
       post(ball, BALL_R, p.x, p.z, 0.5, 0.25);
       ball.vy = Math.max(ball.vy, 1.5 + this.random() * 2);
+      if (this.ahead.includes(best)) { this.flag(best); return; }
+      this.ahead = [];
       p.cool = 0.2; this.toucher = best; this.to = -1; this.alert();
       return;
     }
     this.take(best);
   }
   private goal(team: Team): void {
+    // Whoever made the foul does not win with it.
+    if (this.foul && this.players[this.foul.on]!.team !== team) { this.whistle(this.foul); return; }
+    this.foul = null; this.flight = 0;
     this.score[team]++;
     this.lastTeam = team;
     this.scorer = this.toucher >= 0 && this.toucher < this.seats && this.players[this.toucher]!.team === team ? this.toucher : -1;
@@ -546,7 +727,8 @@ export class Football implements Match {
     const spun = this.own < 0 && (ball.y > BALL_R + 0.02 || Math.abs(ball.wy) > 1) && spinning(ball) > 0.5;
     return {
       me: seat, nicks: this.nicks, team: this.players.map((p) => p.team), p: this.players.map((p) => [round(p.x), round(p.z), round(p.a), round(Math.hypot(p.vx, p.vz))]),
-      ball: [round(ball.x), round(ball.z), round(ball.y)], ...(spun && { spin: [Math.round(ball.wx), Math.round(ball.wy), Math.round(ball.wz)] as [number, number, number] }), own: this.own, score: this.score, leftMs: Math.max(0, Math.ceil(this.left / 1000) * 1000), phase: this.phase, golden: this.golden, charge: this.players[seat]?.held ? round(clamp(this.players[seat]!.charge / LOAD, 0, 1)) : 0, guided: this.guided ? this.to : -1, scorer: this.scorer, kicks: this.kicks, act: this.players.map((p) => (p.slide > 0 ? 1 : p.trip > 0 ? 2 : p.dive > 0 || p.down > 0 ? (p.way * Math.sin(p.a) > 0 ? 3 : 4) : p.keeper && this.players[this.own] === p ? 5 : 0)), powers: this.powers?.view(seat) ?? null,
+      ball: [round(ball.x), round(ball.z), round(ball.y)], ...(spun && { spin: [Math.round(ball.wx), Math.round(ball.wy), Math.round(ball.wz)] as [number, number, number] }), own: this.own, score: this.score, leftMs: Math.max(0, Math.ceil(this.left / 1000) * 1000), phase: this.phase, golden: this.golden, charge: this.players[seat]?.held ? round(clamp(this.players[seat]!.charge / LOAD, 0, 1)) : 0, guided: this.guided ? this.to : -1, scorer: this.scorer, kicks: this.kicks, act: this.players.map((p) => (p.out > 0 ? 6 : p.slide > 0 ? 1 : p.trip > 0 ? 2 : p.dive > 0 || p.down > 0 ? (p.way * Math.sin(p.a) > 0 ? 3 : 4) : p.keeper && this.players[this.own] === p ? 5 : 0)), powers: this.powers?.view(seat) ?? null,
+      law: this.referee === 'no' ? null : { call: this.call, advantage: this.advantage, yellow: this.players.map((p) => p.yellow), out: Math.ceil(this.players[seat]?.out ?? 0), offside: this.referee === 'todo' },
     };
   }
   results() {
@@ -566,5 +748,5 @@ export const gol: Kind = {
   // Together, the other team is the computer.
   seats: (o, people) => (o.bots === 'si' || o.sides === 'juntas' ? Number(o.size) * 2 : people),
   place: (o) => `Partido ${o.size} contra ${o.size}`,
-  create: (nicks, people, o, skill) => new Football(nicks, people, o.sides === 'juntas', Number(o.minutes) * 60_000, Math.random, skill, o.powers !== 'no', o.weather === 'lluvia'),
+  create: (nicks, people, o, skill) => new Football(nicks, people, o.sides === 'juntas', Number(o.minutes) * 60_000, Math.random, skill, o.powers !== 'no', o.weather === 'lluvia', o.referee as Referee),
 };
